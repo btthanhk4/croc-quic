@@ -1,0 +1,356 @@
+{
+  "pass": true,
+  "checks": {
+    "large_sha256_match": true,
+    "receiver_killed_sender_fails": true,
+    "receiver_killed_rerun_resumes": true,
+    "relay_killed_both_fail": true,
+    "relay_killed_rerun_resumes": true,
+    "ctrl_c_receiver_ends_within_5s": true,
+    "ctrl_c_rerun_resumes": true
+  },
+  "summary": "5 GiB sha256 match True; failure exits after interrupt: receiver killed -> sender 32.18 s; relay killed -> {'sender': 35.117, 'receiver': 35.268}; Ctrl-C -> receiver 0.102 s; rerun moved / missing: 1.0492, 1.0492, 1.0492",
+  "results": {
+    "large": {
+      "rc": {
+        "sender": 0,
+        "receiver": 0
+      },
+      "exit_after_s": {
+        "sender": 523.685,
+        "receiver": 523.685
+      },
+      "forwarded_to_receiver_bytes": 5634778486,
+      "memory": {
+        "sender": {
+          "vmhwm_kib": 19464,
+          "cgroup": "/sys/fs/cgroup/system.slice/run-p23648-i24074.scope",
+          "cgroup_memory_peak_bytes": 2147487744,
+          "cgroup_anon_max_bytes": 9281536,
+          "cgroup_file_max_bytes": 2136186880
+        },
+        "receiver": {
+          "vmhwm_kib": 18364,
+          "cgroup": "/sys/fs/cgroup/system.slice/run-p23641-i24068.scope",
+          "cgroup_memory_peak_bytes": 2148175872,
+          "cgroup_anon_max_bytes": 7987200,
+          "cgroup_file_max_bytes": 2094518272
+        }
+      },
+      "log_tail": {
+        "sender": [
+          "5GiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (5.4/5.4 GB, 12 MB/s) [7m30s:0s]",
+          "5GiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (5.4/5.4 GB, 12 MB/s) [7m30s:0s]",
+          "5GiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (5.4/5.4 GB, 12 MB/s)"
+        ],
+        "receiver": [
+          "Hashing 5GiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (5.3/5.4 GB, 131 MB/s) [32s:0s]",
+          "Hashing 5GiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (5.3/5.4 GB, 131 MB/s) [32s:0s]",
+          "Hashing 5GiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (5.4/5.4 GB, 131 MB/s) [32s:0s]"
+        ]
+      },
+      "page_cache_drop": null,
+      "payload_bytes": 5368709120,
+      "sha256_sent": "7b930f93df8b542551f8f06039678abf2d63cae448ada8a7ae189d883ebd51f8",
+      "sha256_received": "7b930f93df8b542551f8f06039678abf2d63cae448ada8a7ae189d883ebd51f8",
+      "sha256_match": true
+    },
+    "receiver": {
+      "scenario": "receiver",
+      "workload": "100MiB",
+      "payload_bytes": 104857600,
+      "interrupted": {
+        "at_s": 4.559,
+        "fraction": 0.5006
+      },
+      "first": {
+        "rc": {
+          "sender": 1,
+          "receiver": -9
+        },
+        "exit_after_s": {
+          "receiver": 4.61,
+          "sender": 36.739
+        },
+        "forwarded_to_receiver_bytes": 53169893,
+        "memory": {
+          "sender": {
+            "vmhwm_kib": 18876,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24263-i20342.scope",
+            "cgroup_memory_peak_bytes": 114364416,
+            "cgroup_anon_max_bytes": 8609792,
+            "cgroup_file_max_bytes": 104869888
+          },
+          "receiver": {
+            "vmhwm_kib": 17892,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24256-i20340.scope",
+            "cgroup_memory_peak_bytes": 59752448,
+            "cgroup_anon_max_bytes": 7598080,
+            "cgroup_file_max_bytes": 49983488
+          }
+        },
+        "log_tail": {
+          "sender": [
+            "100MiB.bin  48% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (51/105 MB, 12 MB/s) [4s:4s]",
+            "Sender detected a transfer interruption. Retrying securely...",
+            "transfer disconnected: connection write failed: QUIC stream closed by the peer: timeout (code 5) (reconnect attempt 1 failed: could not reconnect to any relay: 10.10.1.2:9009: timed out waiting for reconnect handshake)"
+          ],
+          "receiver": [
+            " 100MiB.bin  45% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (47/105 MB, 12 MB/s) [4s:4s]",
+            " 100MiB.bin  46% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (49/105 MB, 12 MB/s) [4s:4s]",
+            " 100MiB.bin  47% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (50/105 MB, 12 MB/s) [4s:4s]"
+          ]
+        },
+        "page_cache_drop": null
+      },
+      "exit_after_interrupt_s": {
+        "receiver": 0.051,
+        "sender": 32.18
+      },
+      "present_after_first_bytes": 49971200,
+      "missing_after_first_bytes": 54886400,
+      "rerun": {
+        "rc": {
+          "sender": 0,
+          "receiver": 0
+        },
+        "exit_after_s": {
+          "sender": 4.964,
+          "receiver": 4.964
+        },
+        "forwarded_to_receiver_bytes": 57587452,
+        "memory": {
+          "sender": {
+            "vmhwm_kib": 18324,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24281-i24410.scope",
+            "cgroup_memory_peak_bytes": 8536064,
+            "cgroup_anon_max_bytes": 7933952,
+            "cgroup_file_max_bytes": 8192
+          },
+          "receiver": {
+            "vmhwm_kib": 17984,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24274-i24404.scope",
+            "cgroup_memory_peak_bytes": 8667136,
+            "cgroup_anon_max_bytes": 7696384,
+            "cgroup_file_max_bytes": 8192
+          }
+        },
+        "log_tail": {
+          "sender": [
+            "100MiB.bin  98% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (103/105 MB, 25 MB/s) [4s:0s]",
+            "100MiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (104/105 MB, 25 MB/s) [4s:0s]",
+            "100MiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (105/105 MB, 23 MB/s)"
+          ],
+          "receiver": [
+            " 100MiB.bin  97% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (102/105 MB, 24 MB/s) [4s:0s]",
+            " 100MiB.bin  98% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (104/105 MB, 23 MB/s) [4s:0s]",
+            " 100MiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (105/105 MB, 23 MB/s)"
+          ]
+        },
+        "page_cache_drop": null
+      },
+      "rerun_moved_over_missing": 1.0492,
+      "files": "ok",
+      "sha256_ok": true
+    },
+    "relay": {
+      "scenario": "relay",
+      "workload": "100MiB",
+      "payload_bytes": 104857600,
+      "interrupted": {
+        "at_s": 4.409,
+        "fraction": 0.5024
+      },
+      "first": {
+        "rc": {
+          "sender": 1,
+          "receiver": 1
+        },
+        "exit_after_s": {
+          "sender": 39.526,
+          "receiver": 39.677
+        },
+        "forwarded_to_receiver_bytes": null,
+        "memory": {
+          "sender": {
+            "vmhwm_kib": 18380,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24310-i20375.scope",
+            "cgroup_memory_peak_bytes": 8962048,
+            "cgroup_anon_max_bytes": 8105984,
+            "cgroup_file_max_bytes": 8192
+          },
+          "receiver": {
+            "vmhwm_kib": 17888,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24303-i20369.scope",
+            "cgroup_memory_peak_bytes": 60690432,
+            "cgroup_anon_max_bytes": 7581696,
+            "cgroup_file_max_bytes": 50733056
+          }
+        },
+        "log_tail": {
+          "sender": [
+            "100MiB.bin  49% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (52/105 MB, 12 MB/s) [4s:4s]",
+            "Sender detected a transfer interruption. Retrying securely...",
+            "transfer disconnected: connection write failed: QUIC connection closed: timeout: no recent network activity (reconnect attempt 1 failed: could not reconnect to any relay: 10.10.1.2:9009: comm.NewConnection failed: no QUIC response from relay 10.10.1.2:9009 over UDP (is UDP to this port blocked or the relay down? croc-quic does not fall back to TCP): timeout: no recent network activity)"
+          ],
+          "receiver": [
+            "Receiver detected a transfer interruption. Retrying securely...",
+            "connecting...",
+            "transfer disconnected: QUIC connection closed: timeout: no recent network activity (reconnect attempt 1 failed: could not reconnect to any relay: 10.10.2.2:9009: comm.NewConnection failed: no QUIC response from relay 10.10.2.2:9009 over UDP (is UDP to this port blocked or the relay down? croc-quic does not fall back to TCP): timeout: no recent network activity)"
+          ]
+        },
+        "page_cache_drop": null
+      },
+      "exit_after_interrupt_s": {
+        "sender": 35.117,
+        "receiver": 35.268
+      },
+      "present_after_first_bytes": 50724864,
+      "missing_after_first_bytes": 54132736,
+      "rerun": {
+        "rc": {
+          "sender": 0,
+          "receiver": 0
+        },
+        "exit_after_s": {
+          "sender": 4.913,
+          "receiver": 4.913
+        },
+        "forwarded_to_receiver_bytes": 56796981,
+        "memory": {
+          "sender": {
+            "vmhwm_kib": 18636,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24333-i24425.scope",
+            "cgroup_memory_peak_bytes": 9199616,
+            "cgroup_anon_max_bytes": 8269824,
+            "cgroup_file_max_bytes": 8192
+          },
+          "receiver": {
+            "vmhwm_kib": 17844,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24326-i24423.scope",
+            "cgroup_memory_peak_bytes": 8433664,
+            "cgroup_anon_max_bytes": 7553024,
+            "cgroup_file_max_bytes": 8192
+          }
+        },
+        "log_tail": {
+          "sender": [
+            "100MiB.bin  98% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (103/105 MB, 25 MB/s) [4s:0s]",
+            "100MiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (104/105 MB, 25 MB/s) [4s:0s]",
+            "100MiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (105/105 MB, 24 MB/s)"
+          ],
+          "receiver": [
+            " 100MiB.bin  98% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (103/105 MB, 24 MB/s) [4s:0s]",
+            " 100MiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (105/105 MB, 23 MB/s) [4s:0s]",
+            " 100MiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (105/105 MB, 23 MB/s)"
+          ]
+        },
+        "page_cache_drop": null
+      },
+      "rerun_moved_over_missing": 1.0492,
+      "files": "ok",
+      "sha256_ok": true
+    },
+    "ctrl-c": {
+      "scenario": "ctrl-c",
+      "workload": "100MiB",
+      "payload_bytes": 104857600,
+      "interrupted": {
+        "at_s": 4.409,
+        "fraction": 0.502
+      },
+      "first": {
+        "rc": {
+          "sender": 0,
+          "receiver": 1
+        },
+        "exit_after_s": {
+          "sender": 4.46,
+          "receiver": 4.511
+        },
+        "forwarded_to_receiver_bytes": 53441836,
+        "memory": {
+          "sender": {
+            "vmhwm_kib": 18176,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24361-i24437.scope",
+            "cgroup_memory_peak_bytes": 8663040,
+            "cgroup_anon_max_bytes": 7729152,
+            "cgroup_file_max_bytes": 8192
+          },
+          "receiver": {
+            "vmhwm_kib": 18120,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24354-i24435.scope",
+            "cgroup_memory_peak_bytes": 60379136,
+            "cgroup_anon_max_bytes": 7831552,
+            "cgroup_file_max_bytes": 50700288
+          }
+        },
+        "log_tail": {
+          "sender": [
+            "100MiB.bin  46% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (49/105 MB, 12 MB/s) [3s:4s]",
+            "100MiB.bin  47% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (50/105 MB, 12 MB/s) [4s:4s]",
+            "100MiB.bin  48% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (51/105 MB, 12 MB/s) [4s:4s]"
+          ],
+          "receiver": [
+            " 100MiB.bin  45% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (47/105 MB, 12 MB/s) [4s:4s]",
+            " 100MiB.bin  46% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (49/105 MB, 12 MB/s) [4s:4s]",
+            " 100MiB.bin  47% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588           | (50/105 MB, 12 MB/s) [4s:4s]the peer ended the transfer (cancelled by user): transfer disconnected: QUIC stream closed by the peer: cancelled by user (code 1)"
+          ]
+        },
+        "page_cache_drop": null
+      },
+      "exit_after_interrupt_s": {
+        "sender": 0.051,
+        "receiver": 0.102
+      },
+      "present_after_first_bytes": 50757632,
+      "missing_after_first_bytes": 54099968,
+      "rerun": {
+        "rc": {
+          "sender": 0,
+          "receiver": 0
+        },
+        "exit_after_s": {
+          "sender": 4.915,
+          "receiver": 4.915
+        },
+        "forwarded_to_receiver_bytes": 56762875,
+        "memory": {
+          "sender": {
+            "vmhwm_kib": 19460,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24379-i24448.scope",
+            "cgroup_memory_peak_bytes": 9981952,
+            "cgroup_anon_max_bytes": 9134080,
+            "cgroup_file_max_bytes": 8192
+          },
+          "receiver": {
+            "vmhwm_kib": 18132,
+            "cgroup": "/sys/fs/cgroup/system.slice/run-p24372-i24441.scope",
+            "cgroup_memory_peak_bytes": 8740864,
+            "cgroup_anon_max_bytes": 7839744,
+            "cgroup_file_max_bytes": 8192
+          }
+        },
+        "log_tail": {
+          "sender": [
+            "100MiB.bin  98% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (104/105 MB, 25 MB/s) [4s:0s]",
+            "100MiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (105/105 MB, 25 MB/s) [4s:0s]",
+            "100MiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (105/105 MB, 24 MB/s)"
+          ],
+          "receiver": [
+            " 100MiB.bin  98% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (103/105 MB, 24 MB/s) [4s:0s]",
+            " 100MiB.bin  99% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | (104/105 MB, 23 MB/s) [4s:0s]",
+            " 100MiB.bin 100% |\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| (105/105 MB, 23 MB/s)"
+          ]
+        },
+        "page_cache_drop": null
+      },
+      "rerun_moved_over_missing": 1.0492,
+      "files": "ok",
+      "sha256_ok": true
+    }
+  },
+  "point": "RTT 20 ms, 0% loss, 100 Mbit/s",
+  "binary": "/home/ubuntu/bench/bin/croc-quic",
+  "checked": "2026-12-14T15:21:01+00:00"
+}

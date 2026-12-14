@@ -16,8 +16,8 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 | P3 Lab và baseline | RTT lệch ≤ 5%; 10 lượt baseline có CV < 10% | RTT qua. CV chờ số liệu chiến dịch |
 | P4 Thiết kế | người hướng dẫn duyệt, agent dừng chờ | **chưa được duyệt** (mục P4) |
 | P5 Kết nối và control | tệp nhỏ qua relay QUIC với 1 stream, hash khớp | qua |
-| P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | AC-1 qua cả phần CI lẫn phần Docker. AC-2…AC-5 qua. AC-6, AC-7, AC-8: test Go qua; phần đo trong lab (AC-6-lab, AC-8-lab) đang chạy trên máy lab AWS (mục P6) |
-| P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | lab chạy trên một máy EC2 2 vCPU; batch PILOT qua; chiến dịch chạy từ 15:07:43Z, sau AC-6-lab và AC-8-lab (mục P7) |
+| P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | qua. AC-1: CI và Docker. AC-2…AC-5 qua trên laptop (chạy lại trên máy AWS ở cuối hàng đợi). AC-6, AC-7, AC-8: test Go qua; AC-6-lab và AC-8-lab qua trên máy AWS (mục P6) |
+| P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | lab chạy trên một máy EC2 2 vCPU; batch PILOT qua; E2 bắt đầu 15:31Z; các thí nghiệm còn lại xếp trong hàng đợi `cq-queue` (mục P7) |
 | P8 Tối ưu có căn cứ | mỗi thay đổi có số đo trước và sau | đã chẩn đoán lỗi của môi trường đo. Chưa đổi tham số nào |
 | P9 Báo cáo | AC-9, AC-10 | `docs/report.md`, bảng RFC và bảng ánh xạ có bản nháp; phần kết quả chờ số liệu chiến dịch |
 
@@ -198,6 +198,19 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
   - mã ở commit `3bd29409` trên GitHub build lại ra đúng SHA-256 `53e5fc6e301b` của binary đã đo;
   - relay chỉ nghe UDP 9009;
   - từ một laptop Windows ngoài AWS, hai lần gửi 20 MiB qua relay (laptop → laptop, laptop → máy Linux) đều thoát mã 0 ở cả hai bên, và SHA-256 khớp.
+- `sudo python3 benchmark/acceptance/acceptance.py AC-6-lab AC-8-lab` trên máy lab AWS (binary `53e5fc6e301b`, ba nút dùng chung CPU), 15:07:43–15:30:23Z, bước đầu của `server-driver.sh` → `benchmark/results/acceptance/AC-6-lab/`, `AC-8-lab/` (`environment-AC-6-8-lab.json`):
+
+  | Kiểm tra | Kết quả |
+  |---|---|
+  | AC-6-lab: tệp 5 GiB | sender và receiver thoát mã 0; SHA-256 khớp ở hai đầu |
+  | AC-6-lab: kill receiver ở 50,1% | sender thoát lỗi sau 32,2 s; chạy lại cùng mã: hash khớp, relay chuyển 1,049 lần số byte còn thiếu |
+  | AC-6-lab: kill relay ở 50,2% | sender và receiver thoát lỗi sau 35,1 và 35,3 s; relay khởi động lại, chạy lại: hash khớp, 1,049 lần |
+  | AC-6-lab: Ctrl-C ở sender ở 50,2% | receiver thoát lỗi sau 0,10 s; chạy lại: hash khớp, 1,049 lần |
+  | AC-8-lab: VmHWM 5 GiB / 100 MiB (trung vị 3 lần) | sender 1,008; receiver 1,016 (ngưỡng 1,2). Relay 1,396, không là tiêu chí |
+  | AC-8-lab: relay sau chuỗi truyền | 6 fd, bằng lúc nghỉ; luồng OS 7 → 8 |
+
+  - Số byte dôi ra khi chạy lại (1,049 lần) là phần phụ của khung tin và mã hóa: lần gửi trọn 5 GiB cũng chuyển qua relay 1,0496 lần tải.
+  - Thời gian thoát 32–35 s khớp với idle timeout 30 s của QUIC. Tiến trình bị SIGKILL không kịp gửi CONNECTION_CLOSE, nên đầu còn lại chỉ biết khi hết idle timeout. Khi relay bị kill rồi khởi động lại, stateless reset có thể báo cho client sớm hơn, nhưng relay chưa bật nó (`docs/rfc-compliance.md`, dòng 20).
 - AC-1, phần Docker, trên máy lab AWS ở commit `5b57f015`, 15:05:37–15:06:29Z → `benchmark/results/acceptance/AC-1-docker/` (README trong đó):
   - `Dockerfile` ghim `golang:1.27.5-alpine`, `alpine:3.25.0` và frontend `docker/dockerfile:1.29.0` bằng digest (commit `ba5b34d4`; trước đó chỉ ghim bằng tag, dù chú thích nói là có digest);
   - build không cache: relay rc 0, image 8,7 MB, "all modules verified"; target `lab` rc 0, image 10,3 MB;
@@ -215,7 +228,8 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
 
 **Còn mở.**
 
-- `AC-6-lab` và `AC-8-lab`: lần chạy trên laptop (binary `53e5fc6e301b`, bắt đầu 13:32:18Z) không có kết quả. Sender đã gửi xong 5 GiB sau 9 phút 3 giây; receiver đang băm tệp nhận được (97%) thì máy ảo WSL dừng lúc 13:42:41Z, ngay sau khi Windows báo hết bộ nhớ ảo. Log và sự kiện của Windows ở `benchmark/results/invalid/AC-6-lab-20261214T133218Z-host-memory/`. Đang chạy lại trên máy lab AWS từ 15:07:43Z, bước đầu của `benchmark/harness/server-driver.sh` (mục P7).
+- AC-2…AC-5 và phép kiểm pcap theo RFC chạy lại trên máy lab AWS, ở cuối hàng đợi `cq-queue` (mục P7), để mọi phép nghiệm thu đều có cả trên lab của chiến dịch. Kết quả trên laptop vẫn giữ.
+- Lần chạy AC-6-lab trên laptop (13:32:18Z) không có kết quả: máy ảo WSL dừng lúc 13:42:41Z khi Windows hết bộ nhớ ảo (`benchmark/results/invalid/AC-6-lab-20261214T133218Z-host-memory/`). Lần chạy lại trên máy AWS ở trên đã qua.
 
 ## P7 Thực nghiệm
 
@@ -223,6 +237,13 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
 
 - Trên laptop (các lần chạy đã bỏ): `sudo benchmark/harness/campaign.sh <các thí nghiệm>`, chạy trong một phiên `wsl.exe` mở suốt.
 - Trên máy lab AWS: `sudo systemd-run --unit cq-driver -p RuntimeMaxSec=36h /bin/bash /home/ubuntu/driver.sh`, trong đó `driver.sh` giống hệt `benchmark/harness/server-driver.sh` (cùng SHA-256). Driver chạy AC-6-lab và AC-8-lab, rồi `CLEAN_DATASETS=1 campaign.sh E2 E5 E3 E7 E4 E8 E1 E6`. Log ở `/root/logs/driver.log` và `/root/logs/campaign.log`.
+- **Hàng đợi `cq-queue`** (cài lúc 15:33Z, `benchmark/harness/server_queue.py`, `server-queue.jobs`, `cq-queue.service`). Driver là unit tạm thời, nên sẽ mất nếu máy khởi động lại. `cq-queue.service` là service được enable, chạy lần lượt toàn bộ danh sách việc:
+  1. AC-6-8-lab;
+  2. E2, E5, E3, E7, E4, E8, E1, E6;
+  3. AC-2-5-ec2 và RFC-pcap-ec2.
+
+  Việc nào đã có kết quả đầy đủ trên máy này thì được bỏ qua. Với thí nghiệm, phép thử giống `bench.py --resume`: batch mới nhất phải do đúng binary và cấu hình hiện tại tạo ra và đủ mọi lượt. Khi driver còn chạy, hàng đợi chỉ chờ. Khi driver xong, hàng đợi kiểm lại từng việc và chạy những việc còn thiếu, ở đây là AC-2…AC-5 trên máy AWS. Nếu máy khởi động lại giữa chừng, hàng đợi tự chạy tiếp, và batch dở dang được `bench.py --resume` chạy tiếp. Xem tiến độ bằng `sudo cq-queue status`; log ở `/root/logs/queue.log`.
+- Snap của máy (`amazon-ssm-agent`) tự cập nhật theo lịch 4 lần/ngày. Lần kế tiếp đang chờ tới 15:37Z, tức là ngay trong E2. Lúc 15:28:31Z, auto-refresh được hoãn 30 giờ (`snap refresh --hold=30h`, ghi vào `driver.log`). Hàng đợi hoãn tiếp khi nó chạy việc, và bỏ hoãn khi xong.
 
 `campaign.sh` giữ đồng hồ và giới hạn ghi đĩa cho cả chiến dịch, rồi trả lại khi kết thúc.
 
@@ -245,7 +266,7 @@ Giữa các lần chạy là các lần chẩn đoán ở `benchmark/results/dia
 - E8: 1 GiB và bộ 200 tệp hỗn hợp chạy 1 + 6.
 - E5: nhánh croc v11 dừng ở N = 8, vì croc v11 mở tối đa min(số cổng relay − 1, 8) kênh dữ liệu.
 
-**Tiến độ chiến dịch chạy lại:** driver bắt đầu lúc 15:07:43Z trên máy lab AWS, với AC-6-lab và AC-8-lab trước. Ước tính theo trường `estimate` của các config: E1 1,84 h, E2 0,74 h, E3 1,32 h, E4 1,02 h, E5 1,2 h, E6 0,33 h, E7 0,21 h, E8 1,72 h, tổng 8,4 h. Ước tính có thể thấp: trên laptop, E6 mất khoảng 1 giờ dù ước 0,33 h.
+**Tiến độ chiến dịch chạy lại:** driver bắt đầu lúc 15:07:43Z trên máy lab AWS. AC-6-lab và AC-8-lab xong lúc 15:30:23Z (mục P6). E2 bắt đầu lúc 15:31Z (batch `20261214-153129`). Ước tính theo trường `estimate` của các config: E1 1,84 h, E2 0,74 h, E3 1,32 h, E4 1,02 h, E5 1,2 h, E6 0,33 h, E7 0,21 h, E8 1,72 h, tổng 8,4 h. Ước tính có thể thấp: trên laptop, E6 mất khoảng 1 giờ dù ước 0,33 h.
 
 **Chuyển lab sang AWS.** Sau lần AC-6-lab bị dừng (mục P6), lab không chạy tiếp trên laptop: page cache của máy ảo WSL tính vào bộ nhớ commit của Windows, ổ C: gần đầy nên pagefile không lớn thêm được, và sau sự cố ổ gốc của WSL chuyển sang chỉ đọc. Lab và chiến dịch chuyển sang một máy EC2 chạy Ubuntu (vùng ap-southeast-2), chạy tách khỏi laptop. Lab vẫn là ba network namespace, như trên WSL. Máy ghi ở *Ghi chú môi trường*.
 

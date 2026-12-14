@@ -127,9 +127,9 @@ Sau lỗi thứ năm, lab chuyển sang máy EC2. Các biện pháp ở trên v�
 | AC-3 | đạt | `acceptance/AC-3/` |
 | AC-4 | đạt: chỉ mở UDP 9009, truyền thành công, hash khớp | `acceptance/AC-4/` |
 | AC-5 | đạt: chặn UDP 9009, sender thoát mã 1 sau 5,2 s, thông báo nêu UDP và QUIC, 0 gói SYN | `acceptance/AC-5/` |
-| AC-6 | test Go: đạt. Phần trong lab (5 GiB, ngắt ở 50%, Ctrl-C): chờ | CI ở trên; `acceptance/AC-6-lab/` |
+| AC-6 | đạt. Test Go đạt. Trong lab trên máy EC2: tệp 5 GiB có SHA-256 khớp; ngắt ở khoảng 50% bằng kill receiver, kill relay hoặc Ctrl-C, chạy lại cùng mã thì chỉ chuyển phần còn thiếu và hash khớp; receiver thoát 0,10 s sau Ctrl-C ở sender | CI ở trên; `acceptance/AC-6-lab/` |
 | AC-7 | đạt (test Go) | CI ở trên |
-| AC-8 | goleak và fd: đạt (test Go). RAM đỉnh 5 GiB/100 MiB: chờ | CI ở trên; `acceptance/AC-8-lab/` |
+| AC-8 | đạt. goleak và fd: đạt (test Go). VmHWM khi gửi 5 GiB so với 100 MiB: sender 1,008 lần, receiver 1,016 lần (ngưỡng 1,2); fd của relay về đúng mức nghỉ | CI ở trên; `acceptance/AC-8-lab/` |
 | AC-9 | chờ chiến dịch | |
 | AC-10 | bảng ánh xạ đủ dòng; cột kết quả điền dần | `docs/research/paper-to-implementation.md` |
 
@@ -185,7 +185,8 @@ sudo python3 benchmark/acceptance/acceptance.py AC-6-lab AC-8-lab
 
 # Chiến dịch, thống kê, biểu đồ
 sudo benchmark/harness/campaign.sh E2 E5 E3 E7 E4 E8 E1 E6
-#   (trên máy lab AWS: harness/server-driver.sh chạy AC-6-lab, AC-8-lab rồi đúng lệnh trên)
+#   (trên máy lab AWS: harness/server-driver.sh chạy AC-6-lab, AC-8-lab rồi đúng lệnh trên;
+#    hàng đợi cq-queue, harness/server_queue.py, chạy tiếp mọi việc còn thiếu, cả sau khi máy khởi động lại)
 python3 benchmark/analysis/analyze.py E1 E2 E3 E4 E5 E6 E7 E8
 python3 benchmark/analysis/plots.py E1 E2 E3 E4 E5 E6 E7 E8
 ```
