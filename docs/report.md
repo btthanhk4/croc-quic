@@ -50,16 +50,17 @@ Chi tiết ở `docs/design/protocol.md`; lý do chọn từng tham số QUIC �
 
 ### 4.1. Lab
 
-Đặc tả dùng Docker Compose. Lab của dự án dựng bằng ba network namespace trên WSL2, để đường dữ liệu không đi qua VM, bridge và NAT của Docker Desktop (`benchmark/README.md`, mục Lab):
+Đặc tả dùng Docker Compose. Lab của dự án dựng bằng ba network namespace nối với nhau bằng veth, do harness điều khiển trực tiếp (`benchmark/README.md`, mục Lab). Lab ban đầu chạy trên WSL2 của một laptop, để đường dữ liệu không đi qua VM, bridge và NAT của Docker Desktop. Mọi batch đo trên laptop đã bị loại (mục 4.4), và chiến dịch chạy trên một máy EC2.
 
 ```text
 cq-snd [10.10.1.1] ==net-a== [10.10.1.2] cq-rly [10.10.2.2] ==net-b== [10.10.2.1] cq-rcv
 ```
 
-- Mỗi nút chạy trong một systemd scope với một nhân CPU vật lý riêng (2 luồng) và `MemoryMax=2G`.
+- Mỗi nút chạy trong một systemd scope với `MemoryMax=2G`. Trên máy EC2, ba nút dùng chung 2 vCPU của máy (mục 8).
 - netem đặt trễ RTT/4 trên cả bốn chiều. Mất gói và giới hạn băng thông chỉ đặt trên chiều relay → receiver, là nút cổ chai duy nhất. Hàng đợi netem 25.000 gói.
 - Trước mỗi điểm vận hành, harness kiểm RTT bằng ping (lệch tối đa 5%), băng thông bằng iperf3, và bộ đếm của tc. Kết quả ghi trong `batch.json` (`verification`).
-- Máy: i7-1165G7 (4 nhân, 8 luồng), 11,8 GB RAM, Windows 11, WSL2 Ubuntu 24.04, kernel 6.18.58.1. TCP dùng CUBIC; quic-go v0.66.0 chỉ có Reno. `rmem_max`/`wmem_max` 16 MiB ở mọi namespace, áp như nhau cho hai hệ thống.
+- Máy: EC2 m7i-flex.large (vùng ap-southeast-2), Intel Xeon Platinum 8488C, 2 vCPU là hai luồng của cùng một nhân, 7,6 GiB RAM, Ubuntu 26.04.1, kernel 7.0.0-1021-aws. TCP dùng CUBIC; quic-go v0.66.0 chỉ có Reno. `rmem_max`/`wmem_max` 16 MiB ở mọi namespace, áp như nhau cho hai hệ thống.
+- Mỗi lượt ghi phần CPU của cả máy (`host_cpu`: bận, iowait, steal). Trong lúc đo, relay công khai chạy trên cùng máy, Docker và các timer định kỳ của hệ thống được tạm dừng (`benchmark/harness/server-driver.sh`).
 
 ### 4.2. Hai hệ thống và mốc đo
 
@@ -92,14 +93,17 @@ Các ô này có ít hơn 10 lượt đo nên khoảng tin cậy rộng hơn.
 
 ### 4.4. Kiểm soát môi trường đo
 
-Lab chạy trong một máy ảo trên máy xách tay, và đã gặp bốn lỗi làm sai số đo của cả hai hệ thống. Mọi batch đo trước khi sửa bị loại (`benchmark/results/invalid/README.md`):
+Trên laptop, lab chạy trong một máy ảo WSL2 và đã gặp năm lỗi làm sai số đo của cả hai hệ thống. Mọi batch đo trước khi sửa bị loại (`benchmark/results/invalid/README.md`):
 
 1. **Đồng hồ WSL2:** hai tác tử đồng bộ giờ tranh nhau chỉnh đồng hồ kernel, làm CLOCK_MONOTONIC (đồng hồ của netem, TCP và quic-go) chạy nhanh 1,5–1,9%. Harness giữ đồng hồ trong suốt chiến dịch và kiểm đồng hồ ở mỗi lượt (`benchmark/results/clock/README.md`).
 2. **Giới hạn ghi đĩa:** HTCondor trong WSL đặt `vm.dirty_bytes`, khiến mỗi nút 2 GiB chỉ giữ được khoảng 18 MB trang bẩn. Harness giữ mặc định của kernel trong mỗi batch.
 3. **Fsync của thanh tiến trình:** cả hai bản croc gọi fsync sau mỗi lần vẽ thanh tiến trình khi stderr là tệp. Log của mỗi lượt giờ nằm trên tmpfs.
 4. **Modern Standby và chạy pin:** harness kiểm lại các thứ nó giữ trước mỗi lượt và chạy lại lượt bị xáo trộn. `analyze.py` loại lượt nằm gần một sự kiện nguồn điện của Windows.
+5. **Bộ nhớ của máy Windows:** page cache của máy ảo WSL là bộ nhớ Windows đã commit cho máy ảo. Lượt 5 GiB của AC-6-lab làm Windows hết bộ nhớ ảo, và máy ảo dừng giữa lượt.
 
 Chi tiết và số đo trước/sau ở `docs/design/quic-params.md` §4.1.
+
+Sau lỗi thứ năm, lab chuyển sang máy EC2. Các biện pháp ở trên vẫn chạy ở đó, và kết quả của chúng vẫn được ghi theo từng lượt. Trên EC2, timesyncd không chạy, máy không cài HTCondor và không có pin, nên phần lớn các biện pháp này không còn việc gì để làm.
 
 ## 5. Kết quả theo giả thuyết
 
@@ -118,7 +122,7 @@ Chi tiết và số đo trước/sau ở `docs/design/quic-params.md` §4.1.
 
 | AC | Kết quả | Bằng chứng |
 |---|---|---|
-| AC-1 | CI xanh: gofmt, vet, staticcheck, build, `go test ./...`, `go test -race ./...`, 0 data race. Build từ Dockerfile: chờ | `benchmark/results/ci/20261214-131544/` |
+| AC-1 | CI xanh: gofmt, vet, staticcheck, build, `go test ./...`, `go test -race ./...`, 0 data race. Build từ Dockerfile, với image gốc ghim bằng digest: đạt; `docker compose` truyền 20 MiB qua relay, hash khớp | `benchmark/results/ci/20261214-131544/`; `acceptance/AC-1-docker/` |
 | AC-2 | đạt: 0 gói TCP trên mọi giao diện của lab | `benchmark/results/acceptance/AC-2/` |
 | AC-3 | đạt | `acceptance/AC-3/` |
 | AC-4 | đạt: chỉ mở UDP 9009, truyền thành công, hash khớp | `acceptance/AC-4/` |
@@ -139,8 +143,10 @@ Tuân thủ RFC: `docs/rfc-compliance.md`.
 
 **Môi trường đo.**
 
-- Lab là ba namespace trong một máy ảo WSL2 trên máy xách tay, không phải ba máy thật. Các nút chia nhau bộ nhớ, đĩa ảo và bộ lập lịch của Hyper-V. E7 đo trên veth, nên kết quả về offload chỉ nói về đường xử lý phần mềm của kernel.
-- Receiver thỉnh thoảng đứng hình khi ghi tệp, vì luồng ghi chờ khóa inode hoặc đĩa VHDX khựng (`quic-params.md` §4.1 (d)). Lab không sửa được lỗi này. Hai hệ thống ghi tệp theo cùng một cách, nên đều có thể gặp. Kết quả dựa trên median, ít nhạy với vài lượt chậm.
+- Lab là ba namespace trong một máy ảo EC2, không phải ba máy thật. Các nút chia nhau bộ nhớ, đĩa và CPU của máy đó. E7 đo trên veth, nên kết quả về offload chỉ nói về đường xử lý phần mềm của kernel.
+- **CPU dùng chung.** Máy EC2 chỉ có 2 vCPU, là hai luồng của cùng một nhân vật lý, và đó là cấu hình lớn nhất có được cho dự án. Lab thiết kế cho mỗi nút 2 CPU riêng. Ở đây sender, relay và receiver dùng chung cả hai vCPU, nên một nút bận CPU làm chậm cả hai nút kia. Ở tốc độ cao (E4 ở 500 và 1000 Mbit/s, E7 ở 1 Gbit/s), goodput đo được là giới hạn CPU của máy, không phải của giao thức. Bất lợi này nặng hơn với QUIC, vì relay của nó mã hóa lại mọi gói. Những ô có CPU cả máy bận ≥ 90% (trung vị) được đánh dấu trong `summary.md`, và không được dùng để kết luận về giao thức.
+- Máy "flex" của EC2 không bảo đảm toàn bộ CPU mọi lúc. Steal được ghi theo từng lượt (`host_cpu.steal_pct`).
+- Trên laptop, receiver thỉnh thoảng đứng hình khi ghi tệp, vì luồng ghi chờ khóa inode hoặc đĩa VHDX khựng (`quic-params.md` §4.1 (d)). Chưa rõ hiện tượng này có xảy ra trên đĩa EBS của máy EC2 hay không. Hai hệ thống ghi tệp theo cùng một cách, nên đều có thể gặp. Kết quả dựa trên median, ít nhạy với vài lượt chậm.
 - RSS đỉnh của sender và receiver trong dữ liệu chiến dịch lấy từ `wait4` và chỉ là cận trên (không bao giờ dưới khoảng 30 MiB của bản fork từ harness Python). AC-8 đo RAM riêng bằng `VmHWM`.
 - CPU-giây của sender và receiver gồm cả các lệnh bọc (`systemd-run`, `ip netns exec`, `setpriv`, `env`) trước khi `exec` croc. Phần này như nhau ở hai hệ thống.
 
@@ -179,6 +185,7 @@ sudo python3 benchmark/acceptance/acceptance.py AC-6-lab AC-8-lab
 
 # Chiến dịch, thống kê, biểu đồ
 sudo benchmark/harness/campaign.sh E2 E5 E3 E7 E4 E8 E1 E6
+#   (trên máy lab AWS: harness/server-driver.sh chạy AC-6-lab, AC-8-lab rồi đúng lệnh trên)
 python3 benchmark/analysis/analyze.py E1 E2 E3 E4 E5 E6 E7 E8
 python3 benchmark/analysis/plots.py E1 E2 E3 E4 E5 E6 E7 E8
 ```

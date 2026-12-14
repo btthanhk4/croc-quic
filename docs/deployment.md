@@ -65,6 +65,8 @@ Tệp unit đã được kiểm bằng `systemd-analyze verify` với systemd 25
 
 Ảnh mặc định chỉ chứa relay. Nó chạy với user `nobody`, mở `9009/udp`, và có healthcheck kiểm socket UDP đã được bind.
 
+`Dockerfile` cần BuildKit: dòng `# syntax` ghim frontend, và `COPY --chmod` chỉ BuildKit hỗ trợ. Builder cũ của Docker không có các tính năng này. Docker Desktop đã có sẵn BuildKit. Trên Ubuntu, gói `docker.io` không kèm buildx, nên phải cài thêm `docker-buildx` (đã thử với Docker 29.1.3, buildx 0.30.1; `benchmark/results/acceptance/AC-1-docker/`).
+
 ```bash
 docker build -t croc-quic .
 docker run -d --name croc-quic-relay -p 9009:9009/udp \
@@ -81,6 +83,8 @@ Khóa phải đọc được với user `nobody` trong container (uid 65534).
 ```bash
 docker compose up --build --abort-on-container-exit sender
 ```
+
+Lần thử ngày 14/12/2026 (Docker Compose 2.40.3): sender và receiver đều thoát mã 0, và SHA-256 khớp ở hai đầu (`benchmark/results/acceptance/AC-1-docker/`).
 
 ## 4. Tường lửa và mạng
 

@@ -12,6 +12,7 @@ Thư mục này chứa đủ thứ để đo lại từ đầu: cấu hình thí
 | `harness/lab.py` | lab 3 nút bằng network namespace, netem, kiểm RTT, giữ đồng hồ |
 | `harness/bench.py` | chạy một thí nghiệm: kế hoạch, kiểm môi trường, các lượt đo, ghi dữ liệu thô |
 | `harness/campaign.sh` | chạy nhiều thí nghiệm liên tiếp, giữ đồng hồ suốt chiến dịch |
+| `harness/server-driver.sh` | driver đã chạy trên máy lab AWS: AC-6-lab, AC-8-lab rồi cả chiến dịch, trong lúc tạm dừng relay công khai, Docker và các timer định kỳ của máy |
 | `harness/build-binaries.sh` | build `croc-baseline` và `croc-quic` cho harness |
 | `harness/devca.sh` | CA thử nghiệm cho relay trong lab (chế độ tin `--ca-cert`) |
 | `harness/source_manifest.py` | ghi trạng thái mã nguồn của một bộ binary: SHA-256 từng tệp đầu vào của `go build` và của hai binary (`results/build/`) |
@@ -36,9 +37,11 @@ Thư mục này chứa đủ thứ để đo lại từ đầu: cấu hình thí
 
 ## Yêu cầu
 
-- Linux, chạy với quyền root. Lab đã dùng là Ubuntu 24.04 trên WSL2, kernel 6.18, 8 vCPU, 11,8 GB RAM. Thông số đầy đủ được ghi vào `batch.json` của mỗi batch.
+- Linux, chạy với quyền root. Thông số đầy đủ của máy được ghi vào `batch.json` của mỗi batch (`environment`). Lab đã chạy trên hai máy:
+  - Ubuntu 24.04 trên WSL2 (laptop, kernel 6.18, 8 vCPU, 11,8 GB RAM): mọi batch đo ở đây đã bị loại (`results/invalid/README.md`);
+  - Ubuntu 26.04.1 trên EC2 m7i-flex.large (kernel 7.0, 2 vCPU là hai luồng của cùng một nhân, 7,6 GiB RAM): nơi chạy chiến dịch.
 - `iproute2` (ip, tc với netem), `systemd-run`, `setpriv`, `iperf3`, `ping`, `openssl`, `nft`, `tcpdump`, `ss`, Python 3 (thư viện chuẩn).
-- Go 1.27.4 để build. `analysis/plots.py` cần thêm matplotlib.
+- Go 1.27.5 để build. `analysis/plots.py` cần thêm matplotlib.
 - Bản gốc croc v11.7.2 đặt cạnh repo này (`../croc-v11.7.2`) và đã áp `baseline-patch/`.
 
 ## Chạy
@@ -75,7 +78,18 @@ Biến môi trường của harness:
 | `CAMPAIGN_LOG` | `/root/logs/campaign.log` | log của `campaign.sh` |
 | `EXP_TIMEOUT` | `6h` | giới hạn mỗi thí nghiệm trong chiến dịch |
 
+| `CLEAN_DATASETS` | `0` | `1`: `campaign.sh` xóa dữ liệu thử của mỗi thí nghiệm khi nó xong, cho máy ít đĩa; dữ liệu sinh lại được đúng từng byte |
+| `BENCH_SHARED_CPU_MBIT` | `100` | khi các nút dùng chung CPU, tốc độ trần dùng để tính thời gian chờ tối đa của một lượt |
+
 Dưới WSL, phải giữ phiên `wsl.exe` đã khởi động chiến dịch mở cho tới khi xong. Distro tắt vài giây sau khi phiên cuối cùng đóng, và mọi tiến trình trong đó dừng theo. Nếu bị ngắt, chạy lại đúng lệnh cũ. `bench.py --resume` sẽ chạy tiếp batch dở dang khi binary (SHA-256) và cấu hình giống lúc batch bắt đầu.
+
+Trên máy lab AWS, chiến dịch chạy như một service tạm thời của systemd, không phụ thuộc phiên SSH:
+
+```bash
+sudo systemd-run --unit cq-driver -p RuntimeMaxSec=36h /bin/bash /home/ubuntu/driver.sh   # driver.sh = harness/server-driver.sh
+```
+
+Driver dừng relay công khai (`croc-quic.service`), Docker và các timer định kỳ (apt, sysstat, logrotate, man-db…) để chúng không chạy chen vào lượt đo, rồi bật lại khi kết thúc, kể cả khi bị dừng giữa chừng (trừ SIGKILL). Log ở `/root/logs/driver.log`, `/root/logs/campaign.log`.
 
 ## Lab
 
@@ -83,7 +97,8 @@ Dưới WSL, phải giữ phiên `wsl.exe` đã khởi động chiến dịch m�
 cq-snd [va-snd 10.10.1.1] ==net-a== [va-rly 10.10.1.2] cq-rly [vb-rly 10.10.2.2] ==net-b== [vb-rcv 10.10.2.1] cq-rcv
 ```
 
-- **Cách ly:** ba namespace. Relay không chuyển tiếp IP, nên sender và receiver chỉ gặp nhau qua relay. Mỗi nút chạy trong một systemd scope có 2 CPU riêng (snd 2–3, rly 4–5, rcv 6–7) và `MemoryMax=2G`.
+- **Cách ly:** ba namespace. Relay không chuyển tiếp IP, nên sender và receiver chỉ gặp nhau qua relay. Mỗi nút chạy trong một systemd scope có `MemoryMax=2G`.
+- **CPU:** trên máy có từ 8 CPU, mỗi nút có 2 CPU riêng (snd 2–3, rly 4–5, rcv 6–7). Trên máy ít CPU hơn, như máy lab AWS, ba nút dùng chung mọi CPU (`lab.NODE_CPUS`, ghi vào `environment.node_cpus`). Khi đó CPU có thể là giới hạn của lượt đo, nhất là với QUIC, vốn mã hóa trong tiến trình và có relay giải mã rồi mã hóa lại. Mỗi lượt ghi phần CPU của cả máy (`host_cpu`: bận, iowait, steal), và `analyze.py` đánh dấu những ô có trung vị bận ≥ 90%.
 - **Trễ:** netem `delay RTT/4` trên cả bốn chiều đi ra. Timer netem và softirq của veth thêm khoảng 50 µs mỗi chặng, nên `lab.calibrate()` chỉnh trễ từng chặng: mỗi bước trừ đi một phần tư sai số, tối đa 4 bước, tới khi RTT đo bằng ping nằm trong ±5% giá trị danh định.
 - **Mất gói và băng thông:** chỉ đặt trên chân relay → receiver. Hàng đợi netem `limit 25000` gói.
 - **Kiểm tra trước mỗi điểm làm việc:** ping, iperf3 TCP và UDP trên chân bị định hình, bộ đếm tc. Kết quả ghi vào `batch.json` (`verification`).
@@ -100,6 +115,8 @@ Kết quả là CLOCK_REALTIME bị lùi khoảng 0,5 s mỗi ~32 s, còn CLOCK_
 - **trong suốt chiến dịch:** che (mask) timesyncd và chờ tới khi MONOTONIC chạy đúng tốc độ RAW (`lab.py clock-hold`; trả lại bằng `clock-release`);
 - **khi đo:** lấy mốc thời gian bằng CLOCK_MONOTONIC_RAW;
 - **sau mỗi lượt:** ghi lại một lần kiểm đồng hồ (`clock` trong `runs.jsonl`). Lượt nào có `clock.ok = false` bị `analyze.py` loại khỏi thống kê và liệt kê riêng.
+
+Trên máy EC2, chronyd giữ đồng hồ theo Amazon Time Sync (169.254.169.123). systemd-timesyncd có cài nhưng không chạy, nên việc che nó không đổi gì. Harness vẫn chờ MONOTONIC chạy đúng tốc độ RAW và vẫn kiểm đồng hồ sau mỗi lượt. Phép so với đồng hồ PTP của Hyper-V (`host_offset_ms`, ngưỡng 2 ms ở mục dưới) chỉ có dưới WSL2; trên EC2 nó là null.
 
 Chi tiết và số đo ở `docs/progress.md`.
 

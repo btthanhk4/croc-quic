@@ -16,8 +16,8 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 | P3 Lab và baseline | RTT lệch ≤ 5%; 10 lượt baseline có CV < 10% | RTT qua. CV chờ số liệu chiến dịch |
 | P4 Thiết kế | người hướng dẫn duyệt, agent dừng chờ | **chưa được duyệt** (mục P4) |
 | P5 Kết nối và control | tệp nhỏ qua relay QUIC với 1 stream, hash khớp | qua |
-| P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | AC-1 qua phần CI, còn build Dockerfile. AC-2…AC-5 qua. AC-6, AC-7, AC-8: test Go qua; phần đo trong lab (AC-6-lab, AC-8-lab) chạy lại trên máy lab mới (mục P6) |
-| P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | lab chuyển từ laptop (WSL2) sang máy Linux trên AWS; chiến dịch chạy lại từ đầu ở đó |
+| P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | AC-1 qua cả phần CI lẫn phần Docker. AC-2…AC-5 qua. AC-6, AC-7, AC-8: test Go qua; phần đo trong lab (AC-6-lab, AC-8-lab) đang chạy trên máy lab AWS (mục P6) |
+| P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | lab chạy trên một máy EC2 2 vCPU; batch PILOT qua; chiến dịch chạy từ 15:07:43Z, sau AC-6-lab và AC-8-lab (mục P7) |
 | P8 Tối ưu có căn cứ | mỗi thay đổi có số đo trước và sau | đã chẩn đoán lỗi của môi trường đo. Chưa đổi tham số nào |
 | P9 Báo cáo | AC-9, AC-10 | `docs/report.md`, bảng RFC và bảng ánh xạ có bản nháp; phần kết quả chờ số liệu chiến dịch |
 
@@ -198,6 +198,12 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
   - mã ở commit `3bd29409` trên GitHub build lại ra đúng SHA-256 `53e5fc6e301b` của binary đã đo;
   - relay chỉ nghe UDP 9009;
   - từ một laptop Windows ngoài AWS, hai lần gửi 20 MiB qua relay (laptop → laptop, laptop → máy Linux) đều thoát mã 0 ở cả hai bên, và SHA-256 khớp.
+- AC-1, phần Docker, trên máy lab AWS ở commit `5b57f015`, 15:05:37–15:06:29Z → `benchmark/results/acceptance/AC-1-docker/` (README trong đó):
+  - `Dockerfile` ghim `golang:1.27.5-alpine`, `alpine:3.25.0` và frontend `docker/dockerfile:1.29.0` bằng digest (commit `ba5b34d4`; trước đó chỉ ghim bằng tag, dù chú thích nói là có digest);
+  - build không cache: relay rc 0, image 8,7 MB, "all modules verified"; target `lab` rc 0, image 10,3 MB;
+  - container relay `healthy` sau khoảng 8 s, chạy với user `nobody`;
+  - `docker compose`: 20 MiB qua relay, sender và receiver thoát mã 0, SHA-256 khớp.
+  - Lần chạy đầu thất bại vì hai lỗi, đã sửa: gói `docker.io` của Ubuntu thiếu buildx (đã cài `docker-buildx`); `docker-compose.yml` không tạo thư mục nhận và không đặt HOME cho user `nobody` (commit `5b57f015`).
 
 **Ánh xạ AC-6, AC-7, AC-8 vào test.** Mọi test dưới đây qua trong CI `20261214-131544`, cả khi chạy với `-race`.
 
@@ -209,12 +215,16 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
 
 **Còn mở.**
 
-- `AC-6-lab` và `AC-8-lab`: lần chạy trên laptop (binary `53e5fc6e301b`, bắt đầu 13:32:18Z) không có kết quả. Sender đã gửi xong 5 GiB sau 9 phút 3 giây; receiver đang băm tệp nhận được (97%) thì máy ảo WSL dừng lúc 13:42:41Z, ngay sau khi Windows báo hết bộ nhớ ảo. Log và sự kiện của Windows ở `benchmark/results/invalid/AC-6-lab-20261214T133218Z-host-memory/`. Chạy lại trên máy lab AWS.
-- AC-1, phần Docker: build `Dockerfile` với phiên bản đã ghim, trên máy lab AWS. Trên laptop, ổ C: chỉ còn khoảng 1,5 GB trống, và máy ảo của Docker Desktop tranh CPU với lab.
+- `AC-6-lab` và `AC-8-lab`: lần chạy trên laptop (binary `53e5fc6e301b`, bắt đầu 13:32:18Z) không có kết quả. Sender đã gửi xong 5 GiB sau 9 phút 3 giây; receiver đang băm tệp nhận được (97%) thì máy ảo WSL dừng lúc 13:42:41Z, ngay sau khi Windows báo hết bộ nhớ ảo. Log và sự kiện của Windows ở `benchmark/results/invalid/AC-6-lab-20261214T133218Z-host-memory/`. Đang chạy lại trên máy lab AWS từ 15:07:43Z, bước đầu của `benchmark/harness/server-driver.sh` (mục P7).
 
 ## P7 Thực nghiệm
 
-**Lệnh.** `sudo benchmark/harness/campaign.sh <các thí nghiệm>`, chạy trong một phiên `wsl.exe` mở suốt, log ở `/root/logs/campaign.log`. `campaign.sh` giữ đồng hồ và giới hạn ghi đĩa cho cả chiến dịch, rồi trả lại khi kết thúc.
+**Lệnh.**
+
+- Trên laptop (các lần chạy đã bỏ): `sudo benchmark/harness/campaign.sh <các thí nghiệm>`, chạy trong một phiên `wsl.exe` mở suốt.
+- Trên máy lab AWS: `sudo systemd-run --unit cq-driver -p RuntimeMaxSec=36h /bin/bash /home/ubuntu/driver.sh`, trong đó `driver.sh` giống hệt `benchmark/harness/server-driver.sh` (cùng SHA-256). Driver chạy AC-6-lab và AC-8-lab, rồi `CLEAN_DATASETS=1 campaign.sh E2 E5 E3 E7 E4 E8 E1 E6`. Log ở `/root/logs/driver.log` và `/root/logs/campaign.log`.
+
+`campaign.sh` giữ đồng hồ và giới hạn ghi đĩa cho cả chiến dịch, rồi trả lại khi kết thúc.
 
 **Các lần chạy trước đều bị bỏ.** Mọi batch dưới đây nằm ở `benchmark/results/invalid/` và không có con số nào trong báo cáo lấy từ chúng.
 
@@ -235,9 +245,23 @@ Giữa các lần chạy là các lần chẩn đoán ở `benchmark/results/dia
 - E8: 1 GiB và bộ 200 tệp hỗn hợp chạy 1 + 6.
 - E5: nhánh croc v11 dừng ở N = 8, vì croc v11 mở tối đa min(số cổng relay − 1, 8) kênh dữ liệu.
 
-**Tiến độ chiến dịch chạy lại:** chưa bắt đầu.
+**Tiến độ chiến dịch chạy lại:** driver bắt đầu lúc 15:07:43Z trên máy lab AWS, với AC-6-lab và AC-8-lab trước. Ước tính theo trường `estimate` của các config: E1 1,84 h, E2 0,74 h, E3 1,32 h, E4 1,02 h, E5 1,2 h, E6 0,33 h, E7 0,21 h, E8 1,72 h, tổng 8,4 h. Ước tính có thể thấp: trên laptop, E6 mất khoảng 1 giờ dù ước 0,33 h.
 
-**Chuyển lab sang AWS.** Sau lần AC-6-lab bị dừng (mục P6), lab không chạy tiếp trên laptop: page cache của máy ảo WSL tính vào bộ nhớ commit của Windows, ổ C: gần đầy nên pagefile không lớn thêm được, và sau sự cố ổ gốc của WSL chuyển sang chỉ đọc. Lab và chiến dịch chuyển sang một máy EC2 chạy Ubuntu (vùng ap-southeast-2), chạy tách khỏi laptop. Lab vẫn là ba network namespace, như trên WSL; cấu hình máy, kernel và cách chia CPU ghi ở *Ghi chú môi trường* khi chiến dịch chạy.
+**Chuyển lab sang AWS.** Sau lần AC-6-lab bị dừng (mục P6), lab không chạy tiếp trên laptop: page cache của máy ảo WSL tính vào bộ nhớ commit của Windows, ổ C: gần đầy nên pagefile không lớn thêm được, và sau sự cố ổ gốc của WSL chuyển sang chỉ đọc. Lab và chiến dịch chuyển sang một máy EC2 chạy Ubuntu (vùng ap-southeast-2), chạy tách khỏi laptop. Lab vẫn là ba network namespace, như trên WSL. Máy ghi ở *Ghi chú môi trường*.
+
+**Giới hạn của máy lab AWS: ba nút dùng chung hai luồng của một nhân CPU.** m7i-flex.large là cấu hình lớn nhất có được cho dự án. Máy có 2 vCPU, và đó là hai luồng của cùng một nhân vật lý (`thread_siblings` 0-1 trong `batch.json`). Lab thiết kế cho 8 CPU, mỗi nút 2 CPU riêng. Trên máy này, sender, relay và receiver dùng chung cả hai vCPU (commit `50003d33`). Hệ quả cho việc đọc kết quả:
+
+- Ở những điểm cần nhiều CPU, như E4 ở 500 và 1000 Mbit/s hay E7 ở 1 Gbit/s, goodput đo chi phí CPU chứ không đo giao thức. QUIC chịu thiệt hơn. Cả hai bản đều có lớp mã hóa đầu-cuối của croc, nhưng QUIC còn mã hóa từng gói ở mỗi chặng, ngay trong tiến trình. Vì thế relay phải giải mã chặng vào rồi mã hóa lại cho chặng ra. Relay của baseline chỉ chép byte, và phần truyền TCP do kernel xử lý.
+- Mỗi lượt ghi phần CPU của cả máy (`host_cpu`: bận, iowait, steal; commit `d20769e1`). `analyze.py` đánh dấu những ô có trung vị bận ≥ 90% là "CPU là giới hạn", và báo cáo không dùng các ô đó để kết luận về giao thức.
+- Máy "flex" không bảo đảm toàn bộ CPU mọi lúc. Steal được ghi theo từng lượt.
+- Thí nghiệm chạy lần lượt, không song song. Trong lúc driver chạy, relay công khai, Docker và các timer định kỳ của máy bị tạm dừng.
+
+**Batch PILOT trên máy AWS** (`raw/PILOT/20261214-145758`, 14:57:58–14:58:47Z; bảng ở `processed/PILOT/summary.md`). Chỉ để thử harness trên máy mới: mỗi ô 1 warm-up và 2 lượt đo, không dùng cho giả thuyết nào.
+
+- 12/12 lượt thành công; kiểm đồng hồ và giới hạn ghi đĩa đạt ở mọi lượt.
+- RTT danh định 20 ms, ping đo được 20,109 và 20,130 ms (+0,55%, +0,65%); iperf3 TCP 94,7 Mbit/s trên chân 100 Mbit/s.
+- 10 MiB: tổng thời gian QUIC 1 072 ms, baseline 1 115 ms; setup T0→T3 92,7 ms so với 134,9 ms; goodput 94,1 so với 94,9 Mbit/s; CPU 38,55 so với 19,18 CPU-s/GiB.
+- CPU cả máy, trung vị bận: QUIC 16,9–19,3%, baseline 9,0–10,0%. Steal lớn nhất 0,39%. Ở 100 Mbit/s, CPU chưa là giới hạn.
 
 ## P8 Tối ưu có căn cứ
 
@@ -265,14 +289,28 @@ Các bản tóm tắt dựng lại được bằng `benchmark/analysis/stall_rep
 
 ## Việc còn mở khác
 
-- **Docker:** build `Dockerfile` và chạy thử `docker compose`; ghim digest của ảnh gốc; chọn phiên bản Go cho khớp binary đã đo (go1.27.5).
 - **Hạ tầng upstream chưa chuyển sang croc-quic:** `packaging/`, `scripts/`, `.air.toml`, `.travis.yml`, `disco.json`. Chúng vẫn mô tả bản croc gốc và không được dùng trong dự án này. `.github/` đã bị gỡ khi đưa repo lên GitHub: các workflow của nó test những package đã bị gỡ (`web/`, store, bundle) và chạy theo lịch các phép kiểm relay công cộng của croc.
 - **Test của `src/tcp` không chạy được với `-count` > 1:** `TestTCP` và `TestTCPctx` dùng cổng cố định 8381 và để relay chạy tiếp. Cách viết này có từ croc gốc.
-- **Khuyến nghị cho máy đo, chưa làm vì cần chủ máy đồng ý:**
+- **Khuyến nghị cho laptop (máy đo cũ), chưa làm vì cần chủ máy đồng ý:**
   - tắt hẳn systemd-timesyncd trong Ubuntu WSL, vì WSL đã tự đồng bộ giờ bằng chronyd;
   - tắt `condor.service`, hoặc đặt `ENABLE_KERNEL_TUNING = FALSE` trong cấu hình HTCondor, để bỏ hẳn nguồn ghi đè giới hạn ghi đĩa.
 
 ## Ghi chú môi trường
+
+**Máy lab AWS** (nơi chạy chiến dịch; giá trị lấy từ `environment` trong `batch.json` của batch PILOT `20261214-145758`):
+
+| Mục | Giá trị |
+|---|---|
+| Máy | EC2 m7i-flex.large, vùng ap-southeast-2; Ubuntu 26.04.1, kernel 7.0.0-1021-aws |
+| CPU, RAM | Intel Xeon Platinum 8488C, 2 vCPU là hai luồng của một nhân (`thread_siblings` 0-1); 7 775 MiB RAM. Ba nút lab dùng chung cả hai vCPU (`node_cpus`) |
+| Đĩa | ổ gốc 19 GB. Dữ liệu thử của mỗi thí nghiệm bị xóa khi thí nghiệm xong (`CLEAN_DATASETS=1`) |
+| Đồng hồ | chronyd theo Amazon Time Sync (169.254.169.123); systemd-timesyncd có cài nhưng không chạy (`timesyncd: inactive`). Giữ đồng hồ: MONOTONIC/RAW = 1,0 trong 5 s (`clock_rate_5s`) |
+| Giới hạn ghi đĩa | mặc định của kernel (`vm.dirty_ratio` 20, `vm.dirty_background_ratio` 10, `vm.dirty_bytes` 0); máy không cài HTCondor |
+| Điều khiển tắc nghẽn | TCP CUBIC. quic-go v0.66.0 chỉ có Reno |
+| Bộ đệm socket | `rmem_max` / `wmem_max` 16 MiB trong mọi namespace, áp như nhau cho hai hệ thống |
+| Dịch vụ tạm dừng khi đo | relay công khai `croc-quic.service`, Docker, containerd và các timer định kỳ (`server-driver.sh`) |
+
+**Laptop** (mọi batch đo ở đây đã bị loại, `results/invalid/`):
 
 | Mục | Giá trị |
 |---|---|
