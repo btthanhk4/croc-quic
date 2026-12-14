@@ -1,0 +1,79 @@
+{
+  "id": "E3",
+  "title": "Packet loss on leg 2",
+  "hypotheses": [
+    "H3"
+  ],
+  "seed": 20261217,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic"
+  ],
+  "defaults": {
+    "workload": "20MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "loss_pct": 0
+    },
+    {
+      "loss_pct": 0.1
+    },
+    {
+      "loss_pct": 0.5
+    },
+    {
+      "loss_pct": 1
+    },
+    {
+      "loss_pct": 2
+    },
+    {
+      "loss_pct": 5
+    },
+    {
+      "loss_pct": 0,
+      "rtt_ms": 100,
+      "label": "rtt100-loss0"
+    },
+    {
+      "loss_pct": 1,
+      "rtt_ms": 100,
+      "label": "rtt100-loss1"
+    },
+    {
+      "loss_pct": 5,
+      "rtt_ms": 100,
+      "label": "rtt100-loss5"
+    }
+  ],
+  "estimate": {
+    "runs": 216,
+    "operating_points": 9,
+    "seconds": 4740,
+    "hours": 1.32,
+    "per_cell_seconds": {
+      "baseline 20MiB": 799,
+      "baseline rtt100-loss0": 117,
+      "baseline rtt100-loss1": 451,
+      "baseline rtt100-loss5": 891,
+      "quic 20MiB": 799,
+      "quic rtt100-loss0": 117,
+      "quic rtt100-loss1": 451,
+      "quic rtt100-loss5": 891
+    },
+    "written": "2026-12-14T09:00:20+00:00"
+  },
+  "notes": [
+    "Scope: 20 MiB instead of 100 MiB. Loss-limited TCP at 5% and RTT 100 ms reaches about 0.3 MB/s (Mathis), so a 100 MiB run would take about 6 minutes; goodput is a steady-state rate, so the smaller file changes run time, not the comparison."
+  ]
+}

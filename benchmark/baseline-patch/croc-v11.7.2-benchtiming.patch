@@ -1,0 +1,402 @@
+diff --git a/main.go b/main.go
+index 2f0d5323..fd3a4fa6 100644
+--- a/main.go
++++ b/main.go
+@@ -33,6 +33,7 @@ func main() {
+ 	// 	}
+ 	// }()
+ 
++	stopProfile := startCPUProfile(os.Getenv(cpuProfileEnv))
+ 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+ 	defer stop()
+ 	errCh := make(chan error, 1)
+@@ -57,6 +58,7 @@ func main() {
+ 		}
+ 	}
+ 	utils.RemoveMarkedFiles()
++	stopProfile()
+ 	if err != nil && !errors.Is(err, context.Canceled) {
+ 		fmt.Println(err)
+ 		os.Exit(1)
+diff --git a/profile.go b/profile.go
+new file mode 100644
+index 00000000..ce849239
+--- /dev/null
++++ b/profile.go
+@@ -0,0 +1,32 @@
++package main
++
++import (
++	"os"
++	"runtime/pprof"
++)
++
++// cpuProfileEnv names a file for a CPU profile of the whole process. It is
++// for the benchmark's E7 profiling runs only (benchmark/harness/bench.py
++// sets it in separate runs that are not timed) and is inert when unset.
++const cpuProfileEnv = "CROC_CPUPROFILE"
++
++// startCPUProfile starts a CPU profile into path, if path is set and can be
++// created. The returned function stops the profile and closes the file; it
++// is safe to call when no profile was started.
++func startCPUProfile(path string) func() {
++	if path == "" {
++		return func() {}
++	}
++	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
++	if err != nil {
++		return func() {}
++	}
++	if err := pprof.StartCPUProfile(f); err != nil {
++		_ = f.Close()
++		return func() {}
++	}
++	return func() {
++		pprof.StopCPUProfile()
++		_ = f.Close()
++	}
++}
+diff --git a/src/benchtiming/benchtiming.go b/src/benchtiming/benchtiming.go
+new file mode 100644
+index 00000000..b4a52d08
+--- /dev/null
++++ b/src/benchtiming/benchtiming.go
+@@ -0,0 +1,121 @@
++// Package benchtiming records milestones of a transfer for the benchmark
++// harness. It is inert unless the CROC_BENCH_TIMING environment variable
++// names a file; then every first occurrence of a milestone appends one JSON
++// line {"mark":..., "t_ns":..., "clock":..., "pid":...} to that file, and
++// Flush writes each in-memory series as one line {"series":..., "t_ns":[...],
++// "clock":..., "pid":...}. On Linux t_ns is CLOCK_MONOTONIC_RAW, a clock that
++// all processes share and that is never stepped (clock_linux.go); elsewhere
++// it is the wall clock. It writes no secret material: milestone names are
++// fixed strings.
++//
++// The same package (byte for byte) is added to the croc v11.7.2 baseline by
++// benchmark/baseline-patch so that both systems are measured identically.
++package benchtiming
++
++import (
++	"encoding/json"
++	"os"
++	"sync"
++)
++
++const envVar = "CROC_BENCH_TIMING"
++
++var (
++	mu     sync.Mutex
++	file   *os.File
++	open   bool
++	seen   = make(map[string]struct{})
++	series = make(map[string][]int64)
++
++	enabled = sync.OnceValue(func() bool { return os.Getenv(envVar) != "" })
++)
++
++type record struct {
++	Mark  string `json:"mark"`
++	TNs   int64  `json:"t_ns"`
++	Clock string `json:"clock"`
++	PID   int    `json:"pid"`
++}
++
++type seriesRecord struct {
++	Series string  `json:"series"`
++	TNs    []int64 `json:"t_ns"`
++	Clock  string  `json:"clock"`
++	PID    int     `json:"pid"`
++}
++
++// Enabled reports whether milestones are being recorded.
++func Enabled() bool { return enabled() }
++
++// Mark records the first occurrence of a milestone in this process.
++func Mark(name string) { record1(name, true) }
++
++// MarkEach records every occurrence of a milestone (for example the end of
++// each file); the analysis uses the last one.
++func MarkEach(name string) { record1(name, false) }
++
++// Record appends the current time to the in-memory series name, for events
++// too frequent to write one by one (one per completed chunk). A call costs a
++// lock and an append; the series reaches the file at Flush.
++func Record(name string) {
++	if name == "" || !enabled() {
++		return
++	}
++	t := now()
++	mu.Lock()
++	series[name] = append(series[name], t)
++	mu.Unlock()
++}
++
++// Flush writes every series recorded so far, one line each, and empties them.
++func Flush() {
++	if !enabled() {
++		return
++	}
++	mu.Lock()
++	defer mu.Unlock()
++	f := openLocked()
++	for name, times := range series {
++		if f != nil {
++			line, err := json.Marshal(seriesRecord{Series: name, TNs: times, Clock: clockName(), PID: os.Getpid()})
++			if err == nil {
++				_, _ = f.Write(append(line, '\n'))
++			}
++		}
++		delete(series, name)
++	}
++}
++
++func record1(name string, once bool) {
++	t := now()
++	if name == "" || !enabled() {
++		return
++	}
++	mu.Lock()
++	defer mu.Unlock()
++	if _, ok := seen[name]; ok && once {
++		return
++	}
++	seen[name] = struct{}{}
++	f := openLocked()
++	if f == nil {
++		return
++	}
++	line, err := json.Marshal(record{Mark: name, TNs: t, Clock: clockName(), PID: os.Getpid()})
++	if err != nil {
++		return
++	}
++	_, _ = f.Write(append(line, '\n'))
++}
++
++// openLocked opens the timing file on first use; mu must be held.
++func openLocked() *os.File {
++	if !open {
++		open = true
++		f, err := os.OpenFile(os.Getenv(envVar), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
++		if err == nil {
++			file = f
++		}
++	}
++	return file
++}
+diff --git a/src/benchtiming/clock_linux.go b/src/benchtiming/clock_linux.go
+new file mode 100644
+index 00000000..c8363007
+--- /dev/null
++++ b/src/benchtiming/clock_linux.go
+@@ -0,0 +1,43 @@
++//go:build linux
++
++package benchtiming
++
++import (
++	"sync"
++	"time"
++
++	"golang.org/x/sys/unix"
++)
++
++// The lab runs sender, relay and receiver as separate processes on one Linux
++// kernel, so the analysis subtracts marks of different processes. The marks
++// therefore use CLOCK_MONOTONIC_RAW: one system-wide clock, like
++// CLOCK_REALTIME, but never stepped or slewed. Under WSL2 the wall clock was
++// stepped back by about 0.5 s every 32 s by two time-sync agents, which
++// would corrupt any interval it falls into (see benchmark/harness/lab.py).
++var useRaw = sync.OnceValue(func() bool {
++	var ts unix.Timespec
++	return unix.ClockGettime(unix.CLOCK_MONOTONIC_RAW, &ts) == nil
++})
++
++// clockName returns the name of the clock that now() reads; every line of
++// the timing file carries it.
++func clockName() string {
++	if useRaw() {
++		return "monotonic_raw"
++	}
++	return "realtime"
++}
++
++// now returns the current time of the timing clock in nanoseconds. The
++// clock is chosen once per process, so the values of one file are always
++// comparable.
++func now() int64 {
++	if useRaw() {
++		var ts unix.Timespec
++		if unix.ClockGettime(unix.CLOCK_MONOTONIC_RAW, &ts) == nil {
++			return ts.Nano()
++		}
++	}
++	return time.Now().UnixNano()
++}
+diff --git a/src/benchtiming/clock_other.go b/src/benchtiming/clock_other.go
+new file mode 100644
+index 00000000..ff98eee5
+--- /dev/null
++++ b/src/benchtiming/clock_other.go
+@@ -0,0 +1,13 @@
++//go:build !linux
++
++package benchtiming
++
++import "time"
++
++// clockName returns the name of the clock that now() reads. The benchmark
++// lab is Linux only; elsewhere the wall clock is the only clock that every
++// process shares.
++func clockName() string { return "realtime" }
++
++// now returns the current wall-clock time in nanoseconds.
++func now() int64 { return time.Now().UnixNano() }
+diff --git a/src/comm/comm.go b/src/comm/comm.go
+index 370acb3a..7cbfec54 100644
+--- a/src/comm/comm.go
++++ b/src/comm/comm.go
+@@ -14,6 +14,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/magisterquis/connectproxy"
++	"github.com/schollz/croc/v11/src/benchtiming"
+ 	log "github.com/schollz/croc/v11/src/logger"
+ 	"github.com/schollz/croc/v11/src/models"
+ 	"github.com/schollz/croc/v11/src/utils"
+@@ -63,6 +64,7 @@ func NewConnectionContext(ctx context.Context, address string, timelimit ...time
+ 		dialCtx, cancel = context.WithTimeout(ctx, tlimit)
+ 	}
+ 	defer cancel()
++	benchtiming.Mark("dial-start")
+ 	var connection net.Conn
+ 	if Socks5Proxy != "" && !utils.IsLocalIP(address) {
+ 		var dialer proxy.Dialer
+@@ -112,7 +114,11 @@ func NewConnectionContext(ctx context.Context, address string, timelimit ...time
+ 		var directAddress string
+ 		directAddress, err = models.ResolveRelayAddress(dialCtx, address)
+ 		if err == nil {
++			benchtiming.Mark("transport-dial-start")
+ 			connection, err = (&net.Dialer{}).DialContext(dialCtx, "tcp", directAddress)
++			if err == nil {
++				benchtiming.Mark("transport-connected")
++			}
+ 		}
+ 	}
+ 	if err != nil {
+@@ -240,6 +246,12 @@ func (c *Comm) readWithDeadline(readDeadline time.Time) (buf []byte, numBytes in
+ }
+ 
+ func (c *Comm) readWithDeadlineInto(dst []byte, readDeadline time.Time, maxMessageSize int) (buf []byte, numBytes int, bs []byte, err error) {
++	return c.readFrameInto(dst, readDeadline, maxMessageSize, nil)
++}
++
++// readFrameInto reads one frame; onHeader, if set, sees the frame length as
++// soon as the header has arrived.
++func (c *Comm) readFrameInto(dst []byte, readDeadline time.Time, maxMessageSize int, onHeader func(int)) (buf []byte, numBytes int, bs []byte, err error) {
+ 	if maxMessageSize < 0 || uint64(maxMessageSize) > uint64(^uint32(0)) {
+ 		return nil, 0, nil, fmt.Errorf("invalid maximum message size %d", maxMessageSize)
+ 	}
+@@ -273,6 +285,9 @@ func (c *Comm) readWithDeadlineInto(dst []byte, readDeadline time.Time, maxMessa
+ 		return
+ 	}
+ 	numBytes = int(numBytesUint32)
++	if onHeader != nil {
++		onHeader(numBytes)
++	}
+ 
+ 	// Shorten the reading deadline in case getting weird data, while still
+ 	// allowing large resume-control messages to cross slower relays.
+@@ -312,10 +327,19 @@ func (c *Comm) Receive() (b []byte, err error) {
+ // ReceiveInto receives a framed message, reusing dst when it has enough
+ // capacity. Callers must finish using the returned bytes before the next call.
+ func (c *Comm) ReceiveInto(dst []byte) (b []byte, err error) {
+-	b, _, _, err = c.readWithDeadlineInto(dst, time.Now().Add(3*time.Hour), maxReadMessageSize)
++	b, _, _, err = c.readFrameInto(dst, time.Now().Add(3*time.Hour), maxReadMessageSize, markDataFrameHeader)
+ 	return
+ }
+ 
++// markDataFrameHeader records T4 of the benchmark, the first data byte at
++// the receiver: the header of the first frame longer than croc's one-byte
++// keep-alive ping. Only the receiver's data connections call ReceiveInto.
++func markDataFrameHeader(numBytes int) {
++	if numBytes > 1 {
++		benchtiming.Mark("first-data-frame-received")
++	}
++}
++
+ // ReceiveWithDeadline receives one framed message without allowing any part
+ // of the read to extend beyond the supplied absolute deadline.
+ func (c *Comm) ReceiveWithDeadline(deadline time.Time) (b []byte, err error) {
+diff --git a/src/croc/croc.go b/src/croc/croc.go
+index de8b6dc6..d149f482 100644
+--- a/src/croc/croc.go
++++ b/src/croc/croc.go
+@@ -36,6 +36,7 @@ import (
+ 	"github.com/skip2/go-qrcode"
+ 	"golang.org/x/time/rate"
+ 
++	"github.com/schollz/croc/v11/src/benchtiming"
+ 	"github.com/schollz/croc/v11/src/bundle"
+ 	"github.com/schollz/croc/v11/src/codephrase"
+ 	"github.com/schollz/croc/v11/src/comm"
+@@ -3147,6 +3148,8 @@ func (c *Client) processExternalIP(m message.Message) (done bool, err error) {
+ }
+ 
+ func (c *Client) processMessage(payload []byte, attempt *transferAttemptState) (done bool, err error) {
++	// T2: the first message from the peer shows that the relay paired us.
++	benchtiming.Mark("peer-first-message")
+ 	m, err := message.Decode(c.Key, payload)
+ 	if err != nil {
+ 		err = fmt.Errorf("problem with decoding: %w", err)
+@@ -3435,6 +3438,9 @@ func (c *Client) recipientInitializeFile() (err error) {
+ 
+ func (c *Client) recipientGetFileReady(finished bool) (err error) {
+ 	if finished {
++		// Every requested file is complete and its hash checked.
++		benchtiming.Mark("transfer-verified")
++		benchtiming.Flush()
+ 		// TODO: do the last finishing stuff
+ 		log.Debug("finished")
+ 		err = message.Send(c.connection(0), c.Key, message.Message{
+@@ -3907,9 +3913,12 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
+ 			c.CurrentFileIsClosed = true
+ 		}
+ 		c.receiveMutex.Unlock()
++		// H4 of the benchmark: the time between consecutive chunk completions.
++		benchtiming.Record("chunk-done")
+ 
+ 		c.addProgress(int64(len(data[8:])))
+ 		if finished {
++			benchtiming.MarkEach("last-byte-written")
+ 			log.Debug("finished receiving!")
+ 			if err = receiveFile.Close(); err != nil {
+ 				log.Debugf("error closing %s: %v", receiveFile.Name(), err)
+@@ -4042,6 +4051,8 @@ func (c *Client) sendData(i int, dataConn *comm.Comm, fread *os.File, queue *req
+ 				return
+ 			}
+ 			encryptedBuffer = dataToSend
++			// T4 of the benchmark: the first data byte leaves the sender.
++			benchtiming.Mark("first-data-send")
+ 			if err = dataConn.Send(dataToSend); err != nil {
+ 				if c.ctxErr() == nil {
+ 					attempt.report(transferDisconnectError{err: err})
+diff --git a/src/croc/startup_timing.go b/src/croc/startup_timing.go
+index afb86da1..05fde4ca 100644
+--- a/src/croc/startup_timing.go
++++ b/src/croc/startup_timing.go
+@@ -4,6 +4,7 @@ import (
+ 	"sync"
+ 	"time"
+ 
++	"github.com/schollz/croc/v11/src/benchtiming"
+ 	log "github.com/schollz/croc/v11/src/logger"
+ )
+ 
+@@ -42,6 +43,7 @@ func (s *startupTiming) mark(name string) {
+ 	elapsed := time.Since(s.started)
+ 	s.seen[name] = struct{}{}
+ 	s.mu.Unlock()
++	benchtiming.Mark(name)
+ 	log.Debugf("startup milestone %s elapsed=%s", name, elapsed)
+ }
+ 

@@ -1,0 +1,67 @@
+{
+  "id": "E6",
+  "title": "Chunk size (croc-quic only)",
+  "hypotheses": [
+    "H5"
+  ],
+  "seed": 20261220,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "quic"
+  ],
+  "defaults": {
+    "workload": "100MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "chunk_size": 32768,
+      "label": "chunk32KiB"
+    },
+    {
+      "chunk_size": 65536,
+      "label": "chunk64KiB"
+    },
+    {
+      "chunk_size": 262144,
+      "label": "chunk256KiB"
+    },
+    {
+      "chunk_size": 1048576,
+      "label": "chunk1024KiB"
+    },
+    {
+      "chunk_size": 4194304,
+      "label": "chunk4096KiB"
+    },
+    {
+      "chunk_size": 8388608,
+      "label": "chunk8192KiB"
+    }
+  ],
+  "notes": [
+    "32 KiB is croc v11's chunk size, kept as the reference point."
+  ],
+  "estimate": {
+    "runs": 72,
+    "operating_points": 6,
+    "seconds": 1179,
+    "hours": 0.33,
+    "per_cell_seconds": {
+      "quic chunk1024KiB": 172,
+      "quic chunk256KiB": 172,
+      "quic chunk32KiB": 172,
+      "quic chunk4096KiB": 172,
+      "quic chunk64KiB": 172,
+      "quic chunk8192KiB": 172
+    },
+    "written": "2026-12-14T11:03:55+00:00"
+  }
+}

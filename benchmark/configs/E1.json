@@ -1,0 +1,75 @@
+{
+  "id": "E1",
+  "title": "File size",
+  "hypotheses": [
+    "H1",
+    "H5"
+  ],
+  "seed": 20261215,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic"
+  ],
+  "defaults": {
+    "workload": "100MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "workload": "1MiB"
+    },
+    {
+      "workload": "10MiB"
+    },
+    {
+      "workload": "100MiB"
+    },
+    {
+      "workload": "500MiB",
+      "runs": 6,
+      "warmups": 1
+    },
+    {
+      "workload": "1GiB",
+      "runs": 6,
+      "warmups": 1
+    },
+    {
+      "workload": "5GiB",
+      "runs": 3,
+      "warmups": 1
+    }
+  ],
+  "estimate": {
+    "runs": 108,
+    "operating_points": 6,
+    "seconds": 6633,
+    "hours": 1.84,
+    "per_cell_seconds": {
+      "baseline 100MiB": 172,
+      "baseline 10MiB": 73,
+      "baseline 1GiB": 690,
+      "baseline 1MiB": 63,
+      "baseline 500MiB": 355,
+      "baseline 5GiB": 1888,
+      "quic 100MiB": 172,
+      "quic 10MiB": 73,
+      "quic 1GiB": 690,
+      "quic 1MiB": 63,
+      "quic 500MiB": 355,
+      "quic 5GiB": 1888
+    },
+    "written": "2026-12-14T07:08:27+00:00"
+  },
+  "notes": [
+    "Scope: 500 MiB and 1 GiB run 1 warm-up + 6 runs, 5 GiB 1 + 3 (spec: 2 + 10); a full matrix would take about 4.4 h for E1 alone. Their CIs are wider; P95 is not reported."
+  ]
+}

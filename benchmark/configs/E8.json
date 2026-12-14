@@ -1,0 +1,68 @@
+{
+  "id": "E8",
+  "title": "Many files",
+  "hypotheses": [
+    "H1"
+  ],
+  "seed": 20261222,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic"
+  ],
+  "defaults": {
+    "workload": "100MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "workload": "1GiB",
+      "runs": 6,
+      "warmups": 1
+    },
+    {
+      "workload": "100x1MiB"
+    },
+    {
+      "workload": "1000x100KiB"
+    },
+    {
+      "workload": "mixed:200:1KiB:50MiB",
+      "runs": 6,
+      "warmups": 1
+    },
+    {
+      "workload": "tree:3:4:5:1MiB"
+    }
+  ],
+  "notes": [
+    "D6 chunk interleaving is not implemented (a SHOULD in the spec); E8 compares croc v11 and croc-quic, both sequential.",
+    "Scope: 1 GiB and the 200-file mixed set (827.6 MiB) run 1 warm-up + 6 runs."
+  ],
+  "estimate": {
+    "runs": 100,
+    "operating_points": 5,
+    "seconds": 6200,
+    "hours": 1.72,
+    "per_cell_seconds": {
+      "baseline 1000x100KiB": 1128,
+      "baseline 100x1MiB": 267,
+      "baseline 1GiB": 690,
+      "baseline mixed:200:1KiB:50MiB": 676,
+      "baseline tree:3:4:5:1MiB": 277,
+      "quic 1000x100KiB": 1128,
+      "quic 100x1MiB": 267,
+      "quic 1GiB": 690,
+      "quic mixed:200:1KiB:50MiB": 676,
+      "quic tree:3:4:5:1MiB": 277
+    },
+    "written": "2026-12-14T07:08:28+00:00"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "E4",
+  "title": "Bottleneck bandwidth",
+  "hypotheses": [
+    "H5"
+  ],
+  "seed": 20261218,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic"
+  ],
+  "defaults": {
+    "workload": "100MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "rate_mbit": 10
+    },
+    {
+      "rate_mbit": 50
+    },
+    {
+      "rate_mbit": 100
+    },
+    {
+      "rate_mbit": 500
+    },
+    {
+      "rate_mbit": 1000
+    }
+  ],
+  "estimate": {
+    "runs": 120,
+    "operating_points": 5,
+    "seconds": 3657,
+    "hours": 1.02,
+    "per_cell_seconds": {
+      "baseline 100MiB": 1766,
+      "quic 100MiB": 1766
+    },
+    "written": "2026-12-14T07:08:27+00:00"
+  }
+}

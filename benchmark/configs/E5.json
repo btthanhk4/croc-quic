@@ -1,0 +1,135 @@
+{
+  "id": "E5",
+  "title": "Parallelism: TCP N connections vs QUIC 1 connection x N streams vs QUIC N connections x 1 stream",
+  "hypotheses": [
+    "H3",
+    "H4"
+  ],
+  "seed": 20261219,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic",
+    "quic-conns"
+  ],
+  "defaults": {
+    "workload": "20MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "parallel": 1,
+      "loss_pct": 0,
+      "label": "N1-loss0"
+    },
+    {
+      "parallel": 2,
+      "loss_pct": 0,
+      "label": "N2-loss0"
+    },
+    {
+      "parallel": 4,
+      "loss_pct": 0,
+      "label": "N4-loss0"
+    },
+    {
+      "parallel": 8,
+      "loss_pct": 0,
+      "label": "N8-loss0"
+    },
+    {
+      "parallel": 16,
+      "loss_pct": 0,
+      "label": "N16-loss0"
+    },
+    {
+      "parallel": 32,
+      "loss_pct": 0,
+      "label": "N32-loss0"
+    },
+    {
+      "parallel": 1,
+      "loss_pct": 1,
+      "label": "N1-loss1"
+    },
+    {
+      "parallel": 2,
+      "loss_pct": 1,
+      "label": "N2-loss1"
+    },
+    {
+      "parallel": 4,
+      "loss_pct": 1,
+      "label": "N4-loss1"
+    },
+    {
+      "parallel": 8,
+      "loss_pct": 1,
+      "label": "N8-loss1"
+    },
+    {
+      "parallel": 16,
+      "loss_pct": 1,
+      "label": "N16-loss1"
+    },
+    {
+      "parallel": 32,
+      "loss_pct": 1,
+      "label": "N32-loss1"
+    }
+  ],
+  "notes": [
+    "croc v11 opens at most min(relay ports - 1, 8) data channels, so its branch stops at N=8.",
+    "Scope: 20 MiB instead of 100 MiB, for the same reason as E3 (N=1 at 1% loss).",
+    "Chunk wait time (H4): the receiver records every chunk completion (benchtiming series chunk-done); the gaps between consecutive completions give per-run P50/P95/max, and keep_series stores each run's series (gzip, deltas) under the batch's series/ directory."
+  ],
+  "estimate": {
+    "runs": 384,
+    "operating_points": 12,
+    "seconds": 4329,
+    "hours": 1.2,
+    "per_cell_seconds": {
+      "baseline N1-loss0": 84,
+      "baseline N1-loss1": 347,
+      "baseline N2-loss0": 84,
+      "baseline N2-loss1": 205,
+      "baseline N4-loss0": 84,
+      "baseline N4-loss1": 133,
+      "baseline N8-loss0": 84,
+      "baseline N8-loss1": 98,
+      "quic N1-loss0": 84,
+      "quic N1-loss1": 347,
+      "quic N16-loss0": 84,
+      "quic N16-loss1": 84,
+      "quic N2-loss0": 84,
+      "quic N2-loss1": 205,
+      "quic N32-loss0": 84,
+      "quic N32-loss1": 84,
+      "quic N4-loss0": 84,
+      "quic N4-loss1": 133,
+      "quic N8-loss0": 84,
+      "quic N8-loss1": 98,
+      "quic-conns N1-loss0": 84,
+      "quic-conns N1-loss1": 347,
+      "quic-conns N16-loss0": 84,
+      "quic-conns N16-loss1": 84,
+      "quic-conns N2-loss0": 84,
+      "quic-conns N2-loss1": 205,
+      "quic-conns N32-loss0": 84,
+      "quic-conns N32-loss1": 84,
+      "quic-conns N4-loss0": 84,
+      "quic-conns N4-loss1": 133,
+      "quic-conns N8-loss0": 84,
+      "quic-conns N8-loss1": 98
+    },
+    "written": "2026-12-14T09:46:09+00:00"
+  },
+  "keep_series": true
+}

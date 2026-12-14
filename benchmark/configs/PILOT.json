@@ -1,0 +1,42 @@
+{
+  "id": "PILOT",
+  "title": "Harness smoke test: 10 MiB at the default operating point",
+  "seed": 7,
+  "warmups": 1,
+  "runs": 2,
+  "systems": [
+    "baseline",
+    "quic"
+  ],
+  "defaults": {
+    "workload": "100MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "workload": "10MiB"
+    },
+    {
+      "workload": "10x1MiB"
+    }
+  ],
+  "estimate": {
+    "runs": 12,
+    "operating_points": 2,
+    "seconds": 127,
+    "hours": 0.04,
+    "per_cell_seconds": {
+      "baseline 10MiB": 18,
+      "baseline 10x1MiB": 20,
+      "quic 10MiB": 18,
+      "quic 10x1MiB": 20
+    },
+    "written": "2026-12-14T07:06:33+00:00"
+  }
+}
