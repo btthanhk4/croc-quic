@@ -1,0 +1,27 @@
+== 2026-12-14T14:41:19Z clone/build
+commit 3bd29409a596f19558b4c795e2f81fd3ae882213 Add design, research and progress documents
+go version go1.27.5 linux/amd64
+53e5fc6e301be3283ff2f35f37069334094b5c7f9efe90fa42568620fce9001e  /home/ubuntu/croc-build/croc-quic
+2741ebc62c37edc1e2d78a40e47d1443f2eda737fc18df8b81223f7097314e42  /home/ubuntu/croc-build/croc-quic.exe
+linux binary: SAME as measured croc-quic (53e5fc6e301be3283ff2f35f37069334094b5c7f9efe90fa42568620fce9001e)
+croc version 11.7.2
+== 2026-12-14T14:41:20Z install
+net.core.rmem_max = 7500000
+net.core.wmem_max = 7500000
+systemd 259 (259.9-0ubuntu0.1)
+/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been removed and it is ignored
+/usr/lib/systemd/system/system-xfs_scrub.slice:15: Support for option CPUAccounting= has been removed and it is ignored
+unit verify: ok
+Created symlink '/etc/systemd/system/multi-user.target.wants/croc-quic.service' → '/etc/systemd/system/croc-quic.service'.
+active
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+[info]	2026/12/14 14:41:20 starting croc relay version 11.7.2
+croc-quic relay listening on udp port 9009
+certificate SHA-256: 0c426dd49795d85618d71c0e19ec4248493b43921a404b80468964ae6c4d617f
+[info]	2026/12/14 14:41:20 starting QUIC relay on udp :9009 (ALPN croc-quic/1, certificate SHA-256 0C:42:6D:D4:97:95:D8:56:18:D7:1C:0E:19:EC:42:48:49:3B:43:92:1A:40:4B:80:46:89:64:AE:6C:4D:61:7F)
+UNCONN 0      0                         *:9009            *:*          
+0
+sha256 Fingerprint=0C:42:6D:D4:97:95:D8:56:18:D7:1C:0E:19:EC:42:48:49:3B:43:92:1A:40:4B:80:46:89:64:AE:6C:4D:61:7F
+notAfter=Mar 18 14:41:06 2029 GMT
+== 2026-12-14T14:41:23Z done

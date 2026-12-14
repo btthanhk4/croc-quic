@@ -194,6 +194,11 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
 
   Lần chạy trên binary cũ được giữ ở `acceptance/superseded-quic-ca992b511078/`.
 
+- Triển khai thử relay theo `docs/deployment.md` (systemd, ghim vân tay) trên một máy EC2 vùng ap-southeast-2, 14:39–14:46Z → `benchmark/results/deploy/20261214-ec2/`:
+  - mã ở commit `3bd29409` trên GitHub build lại ra đúng SHA-256 `53e5fc6e301b` của binary đã đo;
+  - relay chỉ nghe UDP 9009;
+  - từ một laptop Windows ngoài AWS, hai lần gửi 20 MiB qua relay (laptop → laptop, laptop → máy Linux) đều thoát mã 0 ở cả hai bên, và SHA-256 khớp.
+
 **Ánh xạ AC-6, AC-7, AC-8 vào test.** Mọi test dưới đây qua trong CI `20261214-131544`, cả khi chạy với `-race`.
 
 | AC | Test Go | Phần đo trong lab (`acceptance.py`) |

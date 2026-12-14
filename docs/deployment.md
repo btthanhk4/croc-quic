@@ -59,7 +59,7 @@ systemctl daemon-reload && systemctl enable --now croc-quic
 journalctl -u croc-quic -n 5      # cổng và vân tay
 ```
 
-Tệp unit đã được kiểm bằng `systemd-analyze verify` với systemd 255.
+Tệp unit đã được kiểm bằng `systemd-analyze verify` với systemd 255 và 259. Với systemd 259, nó đã chạy thật trên một máy EC2 (`benchmark/results/deploy/20261214-ec2/`).
 
 ### Docker
 
@@ -121,6 +121,8 @@ Mỗi kết nối được mở tối đa 66 stream đồng thời (1 control + 
 1. `journalctl` hoặc `docker logs` có dòng `croc-quic relay listening on udp port 9009`.
 2. Từ một máy ngoài mạng của relay, gửi thử một tệp giữa hai máy, với đúng `--relay`, cách tin và mật khẩu như người dùng sẽ dùng.
 3. Nếu lỗi, đối chiếu bảng sau.
+
+Lần triển khai thử ngày 14/12/2026 làm đúng các bước ở mục 3 và mục 7 trên một máy EC2 Ubuntu 26.04. Script, log và kết quả hai lần truyền từ một laptop Windows nằm ở `benchmark/results/deploy/20261214-ec2/README.md`.
 
 | Thông báo ở client | Nguyên nhân thường gặp |
 |---|---|

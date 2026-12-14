@@ -1,0 +1,20 @@
+client exe sha256: 2741ebc62c37edc1e2d78a40e47d1443f2eda737fc18df8b81223f7097314e42
+croc version 11.7.2
+source sha256: 91618a0eb29d3e6922b11ddd2765954e51761ebaa111247d6436bb2fbf53e49d
+== A: client -> relay -> client  14:45:38Z
+sender rc=0
+receiver rc=0
+A wall seconds, from sender start (receiver starts 3 s later): 19.44
+A received sha256: 91618a0eb29d3e6922b11ddd2765954e51761ebaa111247d6436bb2fbf53e49d  match=yes
+== B: client (Windows) -> relay -> relay host (Linux)  14:45:57Z
+sender rc=0
+receiver rc=0
+B wall seconds, from sender start (receiver starts 3 s later): 8.89
+B received sha256: 91618a0eb29d3e6922b11ddd2765954e51761ebaa111247d6436bb2fbf53e49d  match=yes
+== relay journal (last 10 min)
+2026-12-14T14:41:20+00:00 <host> systemd[1]: Started croc-quic.service - croc-quic relay (QUIC over UDP).
+2026-12-14T14:41:20+00:00 <host> croc[9243]: [info]        2026/12/14 14:41:20 starting croc relay version 11.7.2
+2026-12-14T14:41:20+00:00 <host> croc[9243]: croc-quic relay listening on udp port 9009
+2026-12-14T14:41:20+00:00 <host> croc[9243]: certificate SHA-256: 0c426dd49795d85618d71c0e19ec4248493b43921a404b80468964ae6c4d617f
+2026-12-14T14:41:20+00:00 <host> croc[9243]: [info]        2026/12/14 14:41:20 starting QUIC relay on udp :9009 (ALPN croc-quic/1, certificate SHA-256 0C:42:6D:D4:97:95:D8:56:18:D7:1C:0E:19:EC:42:48:49:3B:43:92:1A:40:4B:80:46:89:64:AE:6C:4D:61:7F)
+== done 14:46:17Z

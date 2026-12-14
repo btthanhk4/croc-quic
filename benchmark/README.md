@@ -29,6 +29,7 @@ Thư mục này chứa đủ thứ để đo lại từ đầu: cấu hình thí
 | `results/build/` | mã nguồn đã build ra từng bộ binary đo |
 | `results/invalid/` | các batch bị loại, kèm lý do; `analyze.py` không đọc thư mục này |
 | `results/diag/`, `results/clock/`, `results/host/` | các lần chẩn đoán, bằng chứng về đồng hồ WSL, nhật ký nguồn điện của máy |
+| `results/deploy/` | các lần triển khai thử relay: script, log (đã che IP và mật khẩu), kết quả truyền qua relay |
 | `plots/<EXP>/` | biểu đồ |
 
 Đặc tả gọi chung các script là `benchmark/scripts/`. Ở đây chúng được tách theo vai trò thành bốn thư mục `harness/`, `analysis/`, `acceptance/` và `ci/`.

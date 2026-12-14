@@ -1,0 +1,14 @@
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+                                 Sending 0 files (20.0 MB)                                 Sending 'test-20MiB.bin' (20.0 MB)
+On the other computer, run:
+  croc --relay <ipv4>:9009 --pass <relay-pass> --relay-cert-sha256 0C:42:6D:D4:97:95:D8:56:18:D7:1C:0E:19:EC:42:48:49:3B:43:92:1A:40:4B:80:46:89:64:AE:6C:4D:61:7F e2e-b-1797259558-11369 (code copied to clipboard)
+
+Sending (-><ipv4>)
+test-20Mi...   0% |                    | ( 0 B/21 MB) [0s:0s]test-20Mi...   0% |                    | (33 kB/21 MB, 148 kB/s) [0s:2m21s]test-20Mi...   0% |                    | (98 kB/21 MB, 297 kB/s) [0s:1m10s]test-20Mi...   1% |                    | (295 kB/21 MB, 576 kB/s) [0s:35s]test-20Mi...   2% |                    | (557 kB/21 MB, 844 kB/s) [0s:24s]test-20Mi...   5% |█                   | (1.2/21 MB, 1.8 MB/s) [0s:10s]test-20Mi...  10% |██                  | (2.2/21 MB, 1.8 MB/s) [0s:10s]test-20Mi...  15% |███                 | (3.2/21 MB, 1.8 MB/s) [1s:9s]test-20Mi...  23% |████                | (4.9/21 MB, 1.8 MB/s) [1s:8s]test-20Mi...  29% |█████               | (6.1/21 MB, 5.1 MB/s) [1s:2s]test-20Mi...  35% |███████             | (7.5/21 MB, 5.1 MB/s) [1s:2s]test-20Mi...  41% |████████            | (8.7/21 MB, 5.1 MB/s) [1s:2s]test-20Mi...  46% |█████████           | (9.8/21 MB, 5.1 MB/s) [1s:2s]test-20Mi...  52% |██████████          | (11/21 MB, 7.2 MB/s) [1s:1s]test-20Mi...  57% |███████████         | (12/21 MB, 7.2 MB/s) [1s:1s]test-20Mi...  64% |████████████        | (13/21 MB, 7.2 MB/s) [1s:1s]test-20Mi...  69% |█████████████       | (14/21 MB, 7.2 MB/s) [2s:0s]test-20Mi...  75% |███████████████     | (16/21 MB, 7.2 MB/s) [2s:0s]test-20Mi...  82% |████████████████    | (17/21 MB, 8.2 MB/s) [2s:0s]test-20Mi...  87% |█████████████████   | (18/21 MB, 8.2 MB/s) [2s:0s]test-20Mi...  94% |██████████████████  | (20/21 MB, 8.2 MB/s) [2s:0s]test-20Mi...  99% |███████████████████ | (21/21 MB, 8.2 MB/s) [2s:0s]test-20Mi... 100% |████████████████████| (21/21 MB, 8.0 MB/s)
+sender rc=0
