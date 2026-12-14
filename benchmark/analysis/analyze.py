@@ -79,7 +79,14 @@ METRICS = {
     "peak_rss_mib_sender": ("MiB", "lower", True),
     "peak_rss_mib_receiver": ("MiB", "lower", True),
     "peak_rss_mib_relay": ("MiB", "lower", False),
+    # The whole host's CPU during the run (bench.py host_cpu): where the nodes
+    # share the CPUs, busy near 100% means the run was bound by CPU; steal is
+    # time the hypervisor held a vCPU back.
+    "host_busy_pct": ("%", "lower", False),
+    "host_steal_pct": ("%", "lower", False),
 }
+# A cell whose median host_busy_pct reaches this is reported as CPU-bound.
+CPU_BOUND_PCT = 90.0
 # Metrics compared between systems/points (the rest are only summarised).
 COMPARED = ["t_total_ms", "t_setup_ms", "t_transport_ms", "t_pake_ms", "t_first_byte_ms", "t_data_ms",
             "goodput_data_mbit", "goodput_total_mbit", "cpu_s_per_gib_total", "cpu_s_per_gib_relay",
@@ -303,6 +310,10 @@ def derived(run):
     nl = run.get("netem_leg2") or {}
     if nl.get("packets") is not None and (nl["packets"] + nl.get("dropped", 0)) > 0:
         m["netem_drop_pct"] = 100.0 * nl.get("dropped", 0) / (nl["packets"] + nl.get("dropped", 0))
+    hc = run.get("host_cpu") or {}
+    if hc.get("busy_pct") is not None:
+        m["host_busy_pct"] = hc["busy_pct"]
+        m["host_steal_pct"] = hc.get("steal_pct")
     return m
 
 
@@ -584,6 +595,20 @@ def markdown(s):
             f"{fmt_ci(g('goodput_data_mbit', 'median_ci95'))} | {fmt(g('cpu_s_per_gib_total'), 2)} | "
             f"{fmt(g('peak_rss_mib_receiver'))} | {fmt(g('chunk_wait_p95_ms'), 2)} |")
     lines.append("")
+    if any((c["stats"].get("host_busy_pct") or {}).get("n") for c in s["cells"]):
+        lines += ["**CPU của cả máy trong lượt đo** (`host_cpu`: phần trăm thời gian CPU của mọi CPU cộng lại; "
+                  "steal là lúc hypervisor giữ vCPU lại)", "",
+                  "| Điểm | Hệ thống | bận, trung vị (%) | bận, lớn nhất (%) | steal, lớn nhất (%) | |",
+                  "|---|---|---|---|---|---|"]
+        for c in s["cells"]:
+            busy, steal = c["stats"].get("host_busy_pct") or {}, c["stats"].get("host_steal_pct") or {}
+            if not busy.get("n"):
+                continue
+            bound = (f"CPU là giới hạn (trung vị ≥ {CPU_BOUND_PCT:.0f}%)"
+                     if busy["median"] >= CPU_BOUND_PCT else "")
+            lines.append(f"| {c['label']} | {c['system']} | {fmt(busy['median'])} | {fmt(busy['max'])} | "
+                         f"{fmt(steal.get('max'), 2)} | {bound} |")
+        lines.append("")
     flagged = [(c["label"], c["system"], f) for c in s["cells"] for f in c.get("clock_flagged", [])]
     if flagged:
         lines += ["**Lượt bị loại vì đồng hồ bị xáo trộn** (giữ trong dữ liệu thô, không tính vào thành công/đo "
