@@ -12,7 +12,9 @@ bridges and NAT on the data path:
 
 The relay namespace does not forward, so sender and receiver can only talk
 through the relay. Each node's processes run in a systemd scope limited to
-two CPUs and 2 GiB of memory (spec: 2 vCPU / 2 GiB per container).
+2 GiB of memory and, on a host with at least 8 CPUs, to two CPUs of its own
+(spec: 2 vCPU / 2 GiB per container). On a smaller host the three nodes
+share every CPU (node_cpus below), and batch.json records it.
 
 Network emulation follows the spec's rules:
   * nominal RTT is end to end, so every one of the four egress directions
@@ -45,10 +47,27 @@ import shutil
 import subprocess
 import time
 
+# Node CPUs. On the first lab host (i7-1165G7, 4 cores, 8 threads) CPUs 2-3,
+# 4-5 and 6-7 are the two threads of one core each (topology/
+# thread_siblings_list), so every node had a core of its own and core 0
+# (CPUs 0-1) was left to the system. A host with fewer than 8 CPUs cannot do
+# that: there the nodes are not pinned and share every CPU. The AWS lab host
+# (m7i-flex.large) has 2 vCPUs, the two threads of one core, so sender, relay
+# and receiver share one core; every run records how busy the host's CPUs
+# were and how much time the hypervisor took (bench.py, host_cpu).
+DEDICATED_CPUS = {"snd": "2,3", "rly": "4,5", "rcv": "6,7"}
+
+
+def node_cpus():
+    """Each node's AllowedCPUs, or None when the nodes share every CPU."""
+    return dict(DEDICATED_CPUS) if (os.cpu_count() or 1) >= 8 else None
+
+
+NODE_CPUS = node_cpus()
 NODES = {
-    "snd": {"ns": "cq-snd", "cpus": "2,3"},
-    "rly": {"ns": "cq-rly", "cpus": "4,5"},
-    "rcv": {"ns": "cq-rcv", "cpus": "6,7"},
+    "snd": {"ns": "cq-snd", "cpus": NODE_CPUS["snd"] if NODE_CPUS else None},
+    "rly": {"ns": "cq-rly", "cpus": NODE_CPUS["rly"] if NODE_CPUS else None},
+    "rcv": {"ns": "cq-rcv", "cpus": NODE_CPUS["rcv"] if NODE_CPUS else None},
 }
 MEMORY_MAX = "2G"
 # Each link: (name, (namespace, interface, address), (namespace, interface, address)).
@@ -85,12 +104,14 @@ def nsexec(ns, argv):
 
 def node_command(node, argv, user=None, env=None):
     """Command line that runs argv on a lab node: in the node's namespace,
-    in a systemd scope with the node's CPUs and memory cap, optionally as an
-    unprivileged user. systemd-run --scope and ip netns exec both exec, so
-    the returned process id is the program's own."""
+    in a systemd scope with the node's CPUs (if it has its own) and memory
+    cap, optionally as an unprivileged user. systemd-run --scope and ip netns
+    exec both exec, so the returned process id is the program's own."""
     spec = NODES[node]
-    cmd = ["systemd-run", "--scope", "--quiet", "--collect",
-           "-p", f"MemoryMax={MEMORY_MAX}", "-p", f"AllowedCPUs={spec['cpus']}", "--"]
+    cmd = ["systemd-run", "--scope", "--quiet", "--collect", "-p", f"MemoryMax={MEMORY_MAX}"]
+    if spec["cpus"]:
+        cmd += ["-p", f"AllowedCPUs={spec['cpus']}"]
+    cmd += ["--"]
     cmd += ["ip", "netns", "exec", spec["ns"]]
     if user is not None:
         cmd += ["setpriv", f"--reuid={user}", f"--regid={user}", "--init-groups", "--"]
@@ -667,6 +688,22 @@ def environment():
                     break
     except OSError:
         pass
+    env["host"] = {}
+    for key in ("sys_vendor", "product_name"):  # on EC2: "Amazon EC2" and the instance type
+        try:
+            with open(f"/sys/class/dmi/id/{key}") as f:
+                env["host"][key] = f.read().strip()
+        except OSError:
+            env["host"][key] = None
+    env["host"]["mem_total_mib"] = meminfo_mib("MemTotal")
+    env["thread_siblings"] = {}
+    for cpu in range(os.cpu_count() or 0):
+        try:
+            with open(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list") as f:
+                env["thread_siblings"][f"cpu{cpu}"] = f.read().strip()
+        except OSError:
+            pass
+    env["node_cpus"] = NODE_CPUS or "shared: the nodes are not pinned and share every CPU"
     for key in ("net.ipv4.tcp_congestion_control", "net.core.rmem_max", "net.core.wmem_max",
                 "net.ipv4.tcp_rmem", "net.ipv4.tcp_wmem", "net.core.default_qdisc"):
         env[key] = run(["sysctl", "-n", key], check=False).strip()

@@ -86,6 +86,13 @@ run therefore starts with lab.drop_page_cache(), recorded as
 way for both systems. On a native Linux host nothing is dropped
 ("page_cache_drop" is null). On both, datasets leave the cache while they are
 written or hashed (evict), so the warm-up runs are the first to read them.
+
+CPU: on a host with fewer than 8 CPUs the three nodes share every CPU
+(lab.node_cpus). Every run records host_cpu: the busy, iowait and steal
+shares of all the host's CPU time during the run, from /proc/stat. Steal is
+time the hypervisor gave elsewhere while a vCPU wanted to run (an EC2 flex
+instance is not promised its full CPU at all times); busy near 100 on a
+shared host means the run was bound by CPU, not by the emulated link.
 """
 import argparse
 import atexit
@@ -414,6 +421,39 @@ def clock_sample():
     return (time.clock_gettime(time.CLOCK_MONOTONIC), raw_now(), time.time(), lab.host_offset_ms())
 
 
+def host_cpu_sample():
+    """The "cpu" line of /proc/stat: user, nice, system, idle, iowait, irq,
+    softirq and steal, in clock ticks summed over all CPUs."""
+    try:
+        with open("/proc/stat") as f:
+            fields = f.readline().split()
+    except OSError:
+        return None
+    if len(fields) < 9 or fields[0] != "cpu":
+        return None
+    return [int(x) for x in fields[1:9]]
+
+
+def host_cpu_delta(a, b):
+    """How the host's CPUs were used during a run, in percent of the CPU time
+    of all CPUs together: busy (user, nice, system, irq, softirq), iowait, and
+    steal, the time the hypervisor gave to something else while a vCPU wanted
+    to run. Where the nodes share the CPUs (lab.NODE_CPUS is None), busy near
+    100 means the run was bound by CPU, not by the emulated link."""
+    if a is None or b is None:
+        return None
+    d = [y - x for x, y in zip(a, b)]
+    total = sum(d)
+    if total <= 0:
+        return None
+    user, nice, system, idle, iowait, irq, softirq, steal = d
+
+    def pct(v):
+        return round(100.0 * v / total, 2)
+    return {"busy_pct": pct(user + nice + system + irq + softirq), "iowait_pct": pct(iowait),
+            "steal_pct": pct(steal), "cpu_seconds": round(total / os.sysconf("SC_CLK_TCK"), 2)}
+
+
 def clock_check(before, after):
     """How the clocks behaved during a run. With lab.clock_hold() in force
     CLOCK_MONOTONIC runs at the raw rate (ratio 1 within 1e-3), the wall
@@ -576,9 +616,18 @@ def mathis_bytes_per_s(rtt_ms, loss_pct, flows):
     return flows * (mss / (max(rtt_ms, 1) / 1000.0)) * (1.22 / math.sqrt(loss_pct / 100.0))
 
 
+# Where the nodes share the CPUs (lab.NODE_CPUS is None; the AWS lab host has
+# one core for all three), a fast link is limited by CPU, not by its rate.
+# The expected time of a run, and so its timeout (3x), then assumes at most
+# SHARED_CPU_MBIT. This sets only the timeout, not what is measured.
+SHARED_CPU_MBIT = float(os.environ.get("BENCH_SHARED_CPU_MBIT", "100"))
+
+
 def expected_seconds(system, p, total_bytes, nfiles):
     rtt = float(p["rtt_ms"])
     rate = float(p["rate_mbit"]) * 1e6 / 8 * 0.92
+    if lab.NODE_CPUS is None:
+        rate = min(rate, SHARED_CPU_MBIT * 1e6 / 8)
     flows = int(p["parallel"])
     rate = min(rate, mathis_bytes_per_s(rtt, float(p["loss_pct"]), flows))
     setup = 1.0 + 30 * rtt / 1000.0
@@ -695,6 +744,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     relay_cpu0 = read_proc_cpu(relay_proc.pid)
     reset_proc_hwm(relay_proc.pid)
     net0, netem0 = relay_net_dev(relay_proc.pid), leg2_netem()
+    host0 = host_cpu_sample()
     clock0 = clock_sample()
     wall0 = raw_now()
     rcv = subprocess.Popen(lab.node_command("rcv", rcv_cmd, user=USER, env=env_rcv), cwd=tmp,
@@ -711,6 +761,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     rcv_rc, rcv_ru = wait4_timeout(rcv, max(deadline, time.monotonic() + 10))
     wall = raw_now() - wall0
     clock1 = clock_sample()
+    host1 = host_cpu_sample()
     timed_out = snd_rc is None or rcv_rc is None
     for proc in (snd, rcv):
         if proc.returncode is None:
@@ -756,6 +807,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
         "chunk_wait": chunk_waits(series.get("chunk-done", [])),
         "clock": dict(clock_check(clock0, clock1), marks=sorted(clocks)),
         "writeback": lab.writeback_check(),
+        "host_cpu": host_cpu_delta(host0, host1),
     })
     if not result["success"]:
         result["error"] = ("timeout" if timed_out else

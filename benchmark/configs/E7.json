@@ -35,9 +35,10 @@
     }
   ],
   "notes": [
-    "WSL2 veth, not a physical NIC: offload results describe the kernel software path only.",
+    "veth pairs inside one Linux VM, not a physical NIC: offload results describe the kernel software path only.",
     "gso-on: TSO/GSO/GRO on the veths and quic-go UDP GSO enabled; gso-off: all off and QUIC_GO_DISABLE_GSO=true.",
-    "profile_runs: after all timed runs, one extra run per cell with CROC_CPUPROFILE set on sender and receiver (pprof files in the batch's profiles/); these runs are excluded from every statistic."
+    "profile_runs: after all timed runs, one extra run per cell with CROC_CPUPROFILE set on sender and receiver (pprof files in the batch's profiles/); these runs are excluded from every statistic.",
+    "On a host where the three nodes share the CPUs (the AWS lab: 2 vCPUs, one core), 1 Gbit/s is beyond what the CPU sustains; runs record host_cpu, and goodput there measures CPU cost, not the link."
   ],
   "estimate": {
     "runs": 52,
