@@ -1,20 +1,17 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
+	"net"
 	"net/url"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/codephrase"
 	"github.com/schollz/croc/v11/src/croc"
 	"github.com/schollz/croc/v11/src/pakekey"
-	"github.com/schollz/croc/v11/src/publicrelay"
 )
 
 // parseReceiveLink leaves bare codes alone and extracts the exact decoded code
@@ -44,8 +41,19 @@ func parseReceiveLink(value string) (*url.URL, string, error) {
 	return link, code, nil
 }
 
-func validReceiveRelay(address string) bool { return publicrelay.ValidAddress(address) }
+// validReceiveRelay accepts a host:port relay address with a numeric port.
+func validReceiveRelay(address string) bool {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(address))
+	if err != nil || host == "" || strings.ContainsAny(host, "/?#@ ") {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n <= 65535
+}
 
+// applyReceiveLink takes the code, the key-exchange hint and the relay hint
+// from a receive link. croc-quic never fetches anything from the link's web
+// site (that would be HTTP over TCP): without a relay hint, --relay is used.
 func applyReceiveLink(c *cli.Context, options *croc.Options) error {
 	link, code, err := parseReceiveLink(options.SharedSecret)
 	if err != nil || link == nil {
@@ -64,84 +72,13 @@ func applyReceiveLink(c *cli.Context, options *croc.Options) error {
 			options.PAKE = mode
 		}
 	}
-	// Explicit connection settings take precedence over the website's defaults.
-	if c.IsSet("relay") || c.IsSet("relay6") || options.IP != "" || options.OnlyLocal {
+	// Explicit connection settings take precedence over the link.
+	if c.IsSet("relay") || c.IsSet("relay6") {
 		return nil
 	}
-	hint := link.Query().Get("relay")
-	if (strings.EqualFold(link.Hostname(), "getcroc.com") || strings.EqualFold(link.Hostname(), "www.getcroc.com")) &&
-		(link.Port() == "" || (link.Scheme == "https" && link.Port() == "443") || (link.Scheme == "http" && link.Port() == "80")) {
-		if hint != "" {
-			options.RelayAddress, options.RelayAddress6 = hint, ""
-			options.RelayCandidates = nil
-			return nil
-		}
-		directory, err := resolvePublicDirectory(c.Context)
-		if err != nil {
-			return err
-		}
-		if err := assignPublicRelayForCode(options, directory.Addresses); err != nil {
-			return err
-		}
-		options.RelayCandidates = directory.Candidates(code)
-		return nil
-	}
-
-	// Use the same ordered relay pool and password as the browser. In particular,
-	// a localhost website's HTTP port is not its upstream croc TCP relay port.
-	configURL := &url.URL{Scheme: link.Scheme, Host: link.Host, Path: "/config.js"}
-	request, err := http.NewRequestWithContext(c.Context, http.MethodGet, configURL.String(), nil)
-	if err != nil {
-		return errors.New("could not request receive link relay configuration")
-	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	response, err := client.Do(request)
-	if err != nil {
-		return fmt.Errorf("could not load receive link relay configuration: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("could not load receive link relay configuration: HTTP %d", response.StatusCode)
-	}
-	const maxConfigSize = 64 << 10
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxConfigSize+1))
-	if err != nil {
-		return fmt.Errorf("could not read receive link relay configuration: %w", err)
-	}
-	if len(body) > maxConfigSize {
-		return errors.New("receive link relay configuration is too large")
-	}
-	const prefix = "window.__CROC_RUNTIME_CONFIG__ = "
-	script := strings.TrimSpace(string(body))
-	if !strings.HasPrefix(script, prefix) || !strings.HasSuffix(script, ";") {
-		return errors.New("invalid receive link relay configuration")
-	}
-	var config struct {
-		RelayAddresses []string `json:"relayAddresses"`
-		RelayPassword  string   `json:"relayPassword"`
-	}
-	// Decode only JSON; never execute JavaScript supplied by a website.
-	if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(script, prefix), ";")), &config); err != nil {
-		return errors.New("invalid receive link relay configuration")
-	}
-	address := hint
-	if address == "" {
-		candidates := publicrelay.LegacyCandidates(code, config.RelayAddresses)
-		if len(candidates) == 0 {
-			return errors.New("receive link relay pool is empty")
-		}
-		options.RelayCandidates = candidates
-		address = candidates[0]
-	} else {
+	if hint := link.Query().Get("relay"); hint != "" {
+		options.RelayAddress, options.RelayAddress6 = hint, ""
 		options.RelayCandidates = nil
-	}
-	if !validReceiveRelay(address) {
-		return errors.New("invalid relay address in receive link configuration")
-	}
-	options.RelayAddress = address
-	options.RelayAddress6 = ""
-	if !c.IsSet("pass") {
-		options.RelayPassword = config.RelayPassword
 	}
 	return nil
 }

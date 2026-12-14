@@ -9,14 +9,46 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
+	"github.com/schollz/croc/v11/src/quictransport"
 )
 
-func TestRaceRelayTCPUsesFirstReachableAddress(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+// listenSilentQUICRelay starts a QUIC listener with the test certificate that
+// accepts streams but never answers croc's relay protocol. A stream reaches
+// Accept once its first bytes arrive.
+func listenSilentQUICRelay(t *testing.T) net.Listener {
+	t.Helper()
+	cert, _, err := quictransport.DefaultServerCertificate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	listener, err := quictransport.Listen("udp", "127.0.0.1:0", cert, quictransport.ListenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return listener
+}
+
+// untrustedQUICRelay returns the address of a QUIC listener whose
+// certificate the test clients do not trust, so that a dial fails at once
+// with a TLS error. A closed UDP port fails only after the handshake
+// timeout: QUIC has no equivalent of TCP's connection refused.
+func untrustedQUICRelay(t *testing.T) string {
+	t.Helper()
+	cert, err := quictransport.GenerateSelfSigned("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := quictransport.Listen("udp", "127.0.0.1:0", cert, quictransport.ListenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return listener.Addr().String()
+}
+
+func TestRaceRelayTCPUsesFirstReachableAddress(t *testing.T) {
+	listener := listenSilentQUICRelay(t)
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		connection, acceptErr := listener.Accept()
@@ -37,6 +69,10 @@ func TestRaceRelayTCPUsesFirstReachableAddress(t *testing.T) {
 	defer connection.Close()
 	if address != listener.Addr().String() {
 		t.Fatalf("selected %q, want %q", address, listener.Addr())
+	}
+	// The relay sees the stream once it carries data.
+	if err := connection.Send([]byte("ping")); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case serverConnection := <-accepted:
@@ -167,11 +203,7 @@ func TestRaceRelayTCPCancelsPendingDial(t *testing.T) {
 }
 
 func TestRelayControlCancellationClosesPendingHandshake(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	listener := listenSilentQUICRelay(t)
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		connection, acceptErr := listener.Accept()

@@ -119,7 +119,7 @@ func (l *handshakeSourceListener) Accept() (net.Conn, error) {
 		return nil, err
 	}
 	return &handshakeSourceConn{Conn: conn, source: &net.TCPAddr{
-		IP: net.ParseIP(l.source.Load().(string)), Port: conn.RemoteAddr().(*net.TCPAddr).Port,
+		IP: net.ParseIP(l.source.Load().(string)), Port: conn.RemoteAddr().(*net.UDPAddr).Port,
 	}, closed: &l.closed}, nil
 }
 
@@ -138,7 +138,7 @@ func (c *handshakeSourceConn) Close() (err error) {
 
 func startSourceHandshakeServer(t *testing.T, opts ...serverOptsFunc) (*server, *handshakeSourceListener, string) {
 	t.Helper()
-	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	raw, err := listenTestStreams(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,10 @@ func TestPendingHandshakeSourceIsolationAndFastAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, listener, address := startSourceHandshakeServer(t, WithFastAdmission(set))
+	// The scenario below is sized for 32 pending handshakes per source; pin
+	// the limits so it does not depend on the relay's defaults.
+	s, listener, address := startSourceHandshakeServer(t, WithFastAdmission(set),
+		WithMaxPendingHandshakes(64), WithMaxPendingHandshakesPerSource(32))
 	_, dataPort, err := net.SplitHostPort(address)
 	if err != nil {
 		t.Fatal(err)
@@ -208,10 +211,7 @@ func TestPendingHandshakeSourceIsolationAndFastAdmission(t *testing.T) {
 		}
 	}()
 	for i := range 64 {
-		conn, err := net.DialTimeout("tcp", address, time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
+		conn := openPartialHandshake(t, address)
 		if i < 32 {
 			held = append(held, conn)
 			waitForPendingHandshakes(t, s, i+1)
@@ -255,11 +255,18 @@ func TestPendingHandshakeFailuresReleaseCapacity(t *testing.T) {
 			s, address, stop := startConfiguredTestServer(t, WithMaxPendingHandshakes(1),
 				WithMaxPendingHandshakesPerSource(1), WithHandshakeTimeout(2*time.Second), WithFastAdmission(readyCapabilitySet(t, 1)))
 			defer stop()
-			conn, err := net.DialTimeout("tcp", address, time.Second)
+			raw, err := dialTestStream(t, address, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer conn.Close()
+			defer raw.Close()
+			// Make the relay count the stream before the failure: every
+			// mode but "malformed frame" starts with a "croc" header.
+			prefix := []byte("c")
+			if mode == "malformed frame" {
+				prefix = []byte("i")
+			}
+			conn := primeStream(t, raw, prefix)
 			waitForPendingHandshakes(t, s, 1)
 			c := comm.New(conn)
 			switch mode {
@@ -312,16 +319,26 @@ func TestFirstMessageDeadlineClosesIncompleteFrames(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, address, stop := startConfiguredTestServer(t, WithFirstMessageTimeout(100*time.Millisecond), WithHandshakeTimeout(3*time.Second))
 			defer stop()
-			conn, err := net.DialTimeout("tcp", address, time.Second)
+			conn, err := dialTestStream(t, address, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer conn.Close()
-			waitForPendingHandshakes(t, s, 1)
 			var header [8]byte
 			copy(header[:4], comm.MAGIC_BYTES)
 			binary.LittleEndian.PutUint32(header[4:], 128)
 			switch mode {
+			case "idle":
+				// A QUIC stream that has carried no data does not exist at
+				// the relay (RFC 9000 §2.1): there is nothing for the
+				// first-message deadline to close, and the stream must not
+				// hold a pending-handshake slot. Idle QUIC connections are
+				// bounded by the transport's idle timeout instead.
+				time.Sleep(300 * time.Millisecond)
+				if pending, _ := pendingHandshakeCounts(s); pending != 0 {
+					t.Fatalf("an idle stream holds %d pending handshakes", pending)
+				}
+				return
 			case "partial header":
 				_, err = conn.Write(header[:3])
 			case "partial body", "slow body":
@@ -330,6 +347,7 @@ func TestFirstMessageDeadlineClosesIncompleteFrames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			waitForPendingHandshakes(t, s, 1)
 			stopDrip := make(chan struct{})
 			dripDone := make(chan struct{})
 			if mode == "slow body" {
@@ -369,7 +387,7 @@ func (c *delayedFirstReadConn) Read(p []byte) (int, error) {
 func TestFirstMessageCompletionUsesOverallDeadline(t *testing.T) {
 	_, address, stop := startConfiguredTestServer(t, WithFirstMessageTimeout(200*time.Millisecond), WithHandshakeTimeout(2*time.Second))
 	defer stop()
-	conn, err := net.DialTimeout("tcp", address, time.Second)
+	conn, err := dialTestStream(t, address, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

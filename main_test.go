@@ -6,13 +6,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/schollz/croc/v11/src/quictransport"
 )
 
 const interruptHelperEnvironment = "CROC_INTERRUPT_HELPER"
@@ -31,7 +32,13 @@ func TestWaitingSendExitsPromptlyOnInterrupt(t *testing.T) {
 		t.Skip("os.Interrupt cannot be sent to a child process on Windows")
 	}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	// A QUIC relay that never answers: the helper's control stream reaches
+	// Accept once its first bytes arrive.
+	cert, err := quictransport.GenerateSelfSigned()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := quictransport.Listen("udp", "127.0.0.1:0", cert, quictransport.ListenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +67,8 @@ func TestWaitingSendExitsPromptlyOnInterrupt(t *testing.T) {
 
 	command := exec.Command(os.Args[0], "-test.run=^TestWaitingSendExitsPromptlyOnInterrupt$")
 	command.Dir = t.TempDir()
-	command.Env = append(os.Environ(), interruptHelperEnvironment+"="+listener.Addr().String(), "CROC_CONFIG_DIR="+t.TempDir(), "CROC_SECRET=interrupt-test-code")
+	command.Env = append(os.Environ(), interruptHelperEnvironment+"="+listener.Addr().String(), "CROC_CONFIG_DIR="+t.TempDir(), "CROC_SECRET=interrupt-test-code",
+		"CROC_RELAY_CERT_SHA256="+quictransport.Fingerprint(cert.Certificate[0]))
 	command.Stdout = io.Discard
 	var output bytes.Buffer
 	command.Stderr = &output
@@ -114,10 +122,12 @@ func TestWaitingSendExitsPromptlyOnInterrupt(t *testing.T) {
 		stopCommand()
 		t.Fatalf("interrupted send did not exit within %s; stderr: %s", deadline, output.String())
 	}
+	// Requirement F-7: the relay (and through it the peer) learns that the
+	// user cancelled, from the QUIC application error code.
 	select {
 	case err = <-relayDone:
-		if err != nil {
-			t.Fatalf("relay connection did not close cleanly: %v", err)
+		if code, _ := quictransport.CodeFromError(err); code != quictransport.CodeUserCancel {
+			t.Fatalf("relay saw the stream end with %v, want code %d (%s)", err, quictransport.CodeUserCancel, quictransport.CodeUserCancel)
 		}
 	case <-time.After(deadline):
 		t.Fatal("relay connection remained open after interrupted send")

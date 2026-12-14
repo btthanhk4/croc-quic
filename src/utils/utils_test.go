@@ -333,9 +333,8 @@ func TestByteCountDecimal(t *testing.T) {
 func TestMissingChunks(t *testing.T) {
 	fileSize := 100
 	chunkSize := 10
-	rand.Seed(1)
 	bigBuff := make([]byte, fileSize)
-	rand.Read(bigBuff)
+	rand.New(rand.NewSource(1)).Read(bigBuff)
 	os.WriteFile("missing.test", bigBuff, 0o644)
 	empty := make([]byte, chunkSize)
 	f, err := os.OpenFile("missing.test", os.O_RDWR, 0o644)
@@ -413,19 +412,6 @@ func TestHashFile(t *testing.T) {
 	assert.Equal(t, "e66c561610ad51e2", fmt.Sprintf("%x", hashed))
 }
 
-func TestPublicIP(t *testing.T) {
-	ip, err := PublicIP()
-	fmt.Println(ip)
-	assert.True(t, strings.Contains(ip, ".") || strings.Contains(ip, ":"))
-	assert.Nil(t, err)
-}
-
-func TestLocalIP(t *testing.T) {
-	ip := LocalIP()
-	fmt.Println(ip)
-	assert.True(t, strings.Contains(ip, ".") || strings.Contains(ip, ":"))
-}
-
 func TestLocalIPsFromAddrsIncludesRoutableIPv4AndIPv6(t *testing.T) {
 	addrs := []net.Addr{
 		&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
@@ -444,26 +430,6 @@ func TestGetRandomName(t *testing.T) {
 	components, err := codephrase.Parse(name)
 	assert.NoError(t, err)
 	assert.Equal(t, codephrase.FormatThreeWord, components.Format)
-}
-
-func intSliceSame(a, b []int) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i, v := range a {
-		if v != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func TestFindOpenPorts(t *testing.T) {
-	openPorts := FindOpenPorts("127.0.0.1", 9009, 4)
-	if !intSliceSame(openPorts, []int{9009, 9010, 9011, 9012}) && !intSliceSame(openPorts, []int{9014, 9015, 9016, 9017}) {
-		t.Errorf("openPorts: %v", openPorts)
-
-	}
 }
 
 func TestIsLocalIP(t *testing.T) {
@@ -490,7 +456,7 @@ func TestValidFileName(t *testing.T) {
 	// contains regular characters
 	assert.Nil(t, ValidFileName("[(something)].csl"))
 	// contains invisible character
-	err := ValidFileName("D中文.cslouglas​")
+	err := ValidFileName("D中文.cslouglas\u200b")
 	assert.NotNil(t, err)
 	assert.Equal(t, "non-graphical unicode: e2808b U+8203 in '44e4b8ade696872e63736c6f75676c6173e2808b'", err.Error())
 	// contains "..", but not next to a path separator
@@ -1800,4 +1766,3 @@ func TestChunkRangesToChunksIgnoresTrailingStart(t *testing.T) {
 	assert.Equal(t, []int64{0, 10}, ChunkRangesToChunks([]int64{10, 0, 2, 30}))
 	assert.Empty(t, ChunkRangesToChunks([]int64{10, 30}))
 }
-

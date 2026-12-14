@@ -1,13 +1,12 @@
-// Package tailcattransport binds croc's authenticated session key to an
-// in-process Tailcat data plane.
+// Package tailcattransport is the disabled stub of croc v11's Tailcat (DERP)
+// data plane. croc-quic carries file data only over QUIC streams through the
+// relay, so Available always reports false and no Tailscale code is linked.
 package tailcattransport
 
 import (
 	"errors"
 	"fmt"
 	"time"
-
-	"tailscale.com/tailcfg"
 )
 
 const (
@@ -18,6 +17,7 @@ const (
 )
 
 var (
+	//lint:ignore ST1005 the message begins with a proper noun
 	ErrUnsupported  = errors.New("Tailcat transport is unavailable on this platform")
 	ErrInvalidOffer = errors.New("invalid Tailcat offer")
 )
@@ -28,14 +28,13 @@ type Config struct {
 }
 
 // Prepared is an opaque, session-independent Tailcat bootstrap selection.
-// It deliberately contains no node identity or transfer key material.
-type Prepared struct {
-	region *tailcfg.DERPRegion
-}
+// The croc-quic stub never creates one.
+type Prepared struct{}
 
 // Validate checks that the configured stream count is supported.
 func (c Config) Validate() error {
 	if c.StreamCount < MinStreamCount || c.StreamCount > MaxStreamCount {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return fmt.Errorf("Tailcat stream count must be between %d and %d", MinStreamCount, MaxStreamCount)
 	}
 	return nil

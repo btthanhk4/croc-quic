@@ -149,10 +149,12 @@ func (l productionTailcatListener) Accept(ctx context.Context) (*tailcatDataBund
 
 func validateTailcatBundle(bundle *tailcatDataBundle) error {
 	if bundle == nil || len(bundle.connections) == 0 {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Tailcat returned an empty connection bundle")
 	}
 	for _, raw := range bundle.connections {
 		if raw == nil {
+			//lint:ignore ST1005 the message begins with a proper noun
 			return errors.New("Tailcat returned an empty connection")
 		}
 	}

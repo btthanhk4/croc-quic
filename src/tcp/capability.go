@@ -34,8 +34,9 @@ type fastAdmissionRequest struct {
 	Room  string `json:"r"`
 }
 
-// RelayCapabilitySet is shared by every port in one relay process. Its key and
-// replay state never cross the relay's trust boundary.
+// RelayCapabilitySet holds the relay's capability key and replay state. They
+// never cross the relay's trust boundary. croc-quic serves every stream on one
+// UDP port, so a single registration makes the set usable.
 type RelayCapabilitySet struct {
 	key        []byte
 	instance   string
@@ -47,11 +48,15 @@ type RelayCapabilitySet struct {
 	now        func() time.Time
 }
 
-// NewRelayCapabilitySet creates a capability group for one control port and
-// maxStreams advertised data ports.
+// MaxCapabilityStreams is the largest number of data streams one capability
+// token admits (quictransport.MaxStreams).
+const MaxCapabilityStreams = 32
+
+// NewRelayCapabilitySet creates a capability group admitting up to
+// maxStreams data streams per transfer.
 func NewRelayCapabilitySet(maxStreams int) (*RelayCapabilitySet, error) {
-	if maxStreams <= 0 || maxStreams > 8 {
-		return nil, fmt.Errorf("fast admission stream count must be between 1 and 8")
+	if maxStreams <= 0 || maxStreams > MaxCapabilityStreams {
+		return nil, fmt.Errorf("fast admission stream count must be between 1 and %d", MaxCapabilityStreams)
 	}
 	key := make([]byte, 32)
 	instanceBytes := make([]byte, 12)
@@ -65,7 +70,7 @@ func NewRelayCapabilitySet(maxStreams int) (*RelayCapabilitySet, error) {
 		key:        key,
 		instance:   base64.RawURLEncoding.EncodeToString(instanceBytes),
 		maxStreams: maxStreams,
-		required:   int32(maxStreams + 1),
+		required:   1,
 		used:       make(map[string]time.Time),
 		now:        time.Now,
 	}, nil

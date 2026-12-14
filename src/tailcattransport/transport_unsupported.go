@@ -1,19 +1,11 @@
-//go:build croc_no_tailcat || (!linux && !windows && !darwin && !freebsd && !openbsd)
-
 package tailcattransport
 
 import (
 	"context"
 	"net"
-
-	"tailscale.com/types/key"
 )
 
 func Available() bool { return false }
-
-func DerivePublicKeys([]byte) (key.NodePublic, key.NodePublic, error) {
-	return key.NodePublic{}, key.NodePublic{}, ErrUnsupported
-}
 
 type Listener struct{}
 

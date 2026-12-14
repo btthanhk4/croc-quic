@@ -9,17 +9,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/schollz/croc/v11/internal/cli"
-	"github.com/schollz/croc/v11/src/codephrase"
 	"github.com/schollz/croc/v11/src/croc"
-	"github.com/schollz/croc/v11/src/models"
-	"github.com/schollz/croc/v11/src/publicrelay"
 	"github.com/schollz/croc/v11/src/tcp"
 	"github.com/stretchr/testify/require"
 )
@@ -138,6 +135,8 @@ func TestSendHandlesUnavailableStdin(t *testing.T) {
 	os.Stdin = stdin
 	t.Cleanup(func() { os.Stdin = oldStdin })
 	t.Setenv("CROC_DO_CHECK", "0")
+	// croc-quic needs a relay before it looks at the files.
+	t.Setenv("CROC_RELAY", "127.0.0.1:9009")
 
 	for _, args := range [][]string{
 		{"croc", "send"},
@@ -191,32 +190,21 @@ func TestRelayRejectsNonPositiveMaxRoomsOpen(t *testing.T) {
 }
 
 func TestRelayStopsPromptlyWhenCommandContextIsCanceled(t *testing.T) {
-	listeners := make([]net.Listener, 0, 2)
-	ports := make([]string, 0, 2)
-	for range 2 {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		listeners = append(listeners, listener)
-		_, port, err := net.SplitHostPort(listener.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		ports = append(ports, port)
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, listener := range listeners {
-		_ = listener.Close()
-	}
+	port := strconv.Itoa(udp.LocalAddr().(*net.UDPAddr).Port)
+	_ = udp.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() {
 		result <- newApp().RunContext(ctx, []string{
-			"croc", "relay", "--host", "127.0.0.1", "--ports", strings.Join(ports, ","),
+			"croc", "relay", "--host", "127.0.0.1", "--port", port,
 		})
 	}()
-	address := net.JoinHostPort("127.0.0.1", ports[0])
+	address := net.JoinHostPort("127.0.0.1", port)
 	require.Eventually(t, func() bool { return tcp.PingServer(address) == nil }, 2*time.Second, 10*time.Millisecond)
 	started := time.Now()
 	cancel()
@@ -513,27 +501,6 @@ func TestDeterminePassTrimsEnvValue(t *testing.T) {
 	}
 }
 
-func TestRevokeIsRootFlag(t *testing.T) {
-	app := newApp()
-	var revoke string
-	app.Action = func(ctx *cli.Context) error {
-		revoke = ctx.String("revoke")
-		return nil
-	}
-
-	if err := app.Run([]string{"croc", "--revoke", "transfer-id"}); err != nil {
-		t.Fatalf("parse --revoke: %v", err)
-	}
-	if revoke != "transfer-id" {
-		t.Fatalf("--revoke = %q, want transfer-id", revoke)
-	}
-	for _, command := range app.Commands {
-		if command.Name == "revoke" {
-			t.Fatal("revoke should not be registered as a subcommand")
-		}
-	}
-}
-
 func TestTransportIsSendOnlyAndDefaultsToAuto(t *testing.T) {
 	app := newApp()
 	var got string
@@ -589,25 +556,26 @@ func TestTransportRejectsInvalidValuesAndIncompatibleCLIOptions(t *testing.T) {
 			args: []string{"croc", "--ignore-stdin", "send", "--transport", "magic", "--text", "hello"},
 			want: `invalid transport "magic" (choose auto, derp, or relay)`,
 		},
+		// croc-quic has no local relay, LAN discovery or proxies.
 		{
-			name: "local derp",
-			args: []string{"croc", "--local", "--ignore-stdin", "send", "--transport", "derp", "--text", "hello"},
-			want: "--transport must be auto for local-only transfers",
+			name: "local",
+			args: []string{"croc", "--local", "--ignore-stdin", "send", "--text", "hello"},
+			want: "--local and --ip are not available in croc-quic: every transfer goes through a QUIC relay",
 		},
 		{
-			name: "local relay",
-			args: []string{"croc", "--local", "--ignore-stdin", "send", "--transport", "relay", "--text", "hello"},
-			want: "--transport must be auto for local-only transfers",
+			name: "ip",
+			args: []string{"croc", "--ip", "192.0.2.1:9009", "--ignore-stdin", "send", "--text", "hello"},
+			want: "--local and --ip are not available in croc-quic: every transfer goes through a QUIC relay",
 		},
 		{
-			name: "stored derp",
-			args: []string{"croc", "--ignore-stdin", "send", "--transport", "derp", "--store", "unused"},
-			want: "--transport must be auto for stored transfers",
+			name: "socks5",
+			args: []string{"croc", "--socks5", "127.0.0.1:1080", "--ignore-stdin", "send", "--text", "hello"},
+			want: "--socks5 is not supported: croc-quic sends only QUIC over UDP to the relay and has no proxy or TCP fallback",
 		},
 		{
-			name: "stored relay",
-			args: []string{"croc", "--ignore-stdin", "send", "--transport", "relay", "--store", "unused"},
-			want: "--transport must be auto for stored transfers",
+			name: "no relay",
+			args: []string{"croc", "--relay", "", "--ignore-stdin", "send", "--text", "hello"},
+			want: "croc-quic has no public relay: pass --relay host:port (or set CROC_RELAY) and the relay's --relay-cert-sha256",
 		},
 	}
 	if _, downgraded, err := croc.ResolveTransportMode(string(croc.TransportDERP)); err != nil {
@@ -648,104 +616,6 @@ func TestSendHashDefaultsToXXHash(t *testing.T) {
 	}
 }
 
-func TestStoreDownloadsFlagParsing(t *testing.T) {
-	for _, testCase := range []struct {
-		name string
-		args []string
-		want int
-	}{
-		{name: "default", args: []string{"croc", "send"}, want: 1},
-		{name: "custom", args: []string{"croc", "send", "--store-downloads", "4"}, want: 4},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			app := newApp()
-			for _, command := range app.Commands {
-				if command.Name != "send" {
-					continue
-				}
-				var got int
-				command.Action = func(ctx *cli.Context) error {
-					got = ctx.Int("store-downloads")
-					return nil
-				}
-				if err := app.Run(testCase.args); err != nil {
-					t.Fatalf("parse store downloads: %v", err)
-				}
-				if got != testCase.want {
-					t.Fatalf("store downloads = %d, want %d", got, testCase.want)
-				}
-				return
-			}
-			t.Fatal("send command not found")
-		})
-	}
-}
-
-func TestStoreExpirationFlagParsing(t *testing.T) {
-	for _, testCase := range []struct {
-		name string
-		args []string
-		want string
-	}{
-		{name: "default", args: []string{"croc", "send"}, want: "1d"},
-		{name: "custom", args: []string{"croc", "send", "--store-expiration", "3d"}, want: "3d"},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			app := newApp()
-			for _, command := range app.Commands {
-				if command.Name != "send" {
-					continue
-				}
-				var got string
-				command.Action = func(ctx *cli.Context) error {
-					got = ctx.String("store-expiration")
-					return nil
-				}
-				if err := app.Run(testCase.args); err != nil {
-					t.Fatalf("parse store expiration: %v", err)
-				}
-				if got != testCase.want {
-					t.Fatalf("store expiration = %q, want %q", got, testCase.want)
-				}
-				return
-			}
-			t.Fatal("send command not found")
-		})
-	}
-}
-
-func TestStoredSendRejectsInvalidExpiration(t *testing.T) {
-	err := newApp().Run([]string{
-		"croc",
-		"--ignore-stdin",
-		"send",
-		"--store",
-		"--store-expiration=30s",
-		"unused-file",
-	})
-	if err == nil || !strings.Contains(err.Error(), "invalid --store-expiration") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestStoredSendRejectsNonPositiveDownloadCount(t *testing.T) {
-	for _, value := range []string{"0", "-1"} {
-		t.Run(value, func(t *testing.T) {
-			err := newApp().Run([]string{
-				"croc",
-				"--ignore-stdin",
-				"send",
-				"--store",
-				"--store-downloads=" + value,
-				"unused-file",
-			})
-			if err == nil || err.Error() != "--store-downloads must be positive" {
-				t.Fatalf("unexpected error for %s downloads: %v", value, err)
-			}
-		})
-	}
-}
-
 func TestServeIsNotRegistered(t *testing.T) {
 	for _, command := range newApp().Commands {
 		if command.Name == "serve" {
@@ -754,70 +624,6 @@ func TestServeIsNotRegistered(t *testing.T) {
 	}
 	if err := newApp().Run([]string{"croc", "serve"}); err == nil || err.Error() != "the web server has moved to the standalone croc-web binary" {
 		t.Fatalf("croc serve error = %v", err)
-	}
-}
-
-func TestParseRelayPorts(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		want []string
-	}{
-		{
-			name: "plain comma separated",
-			in:   "9009,9010,9011",
-			want: []string{"9009", "9010", "9011"},
-		},
-		{
-			name: "spaces after commas are trimmed",
-			in:   "9009, 9010, 9011",
-			want: []string{"9009", "9010", "9011"},
-		},
-		{
-			name: "surrounding and trailing empties are dropped",
-			in:   " 9009 ,, 9010 ,",
-			want: []string{"9009", "9010"},
-		},
-		{
-			name: "single port",
-			in:   "9009",
-			want: []string{"9009"},
-		},
-		{
-			name: "empty string yields no ports",
-			in:   "",
-			want: nil,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := parseRelayPorts(tt.in)
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("parseRelayPorts(%q) = %#v, want %#v", tt.in, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSendCodeGenerators(t *testing.T) {
-	for _, letters := range []bool{false, true} {
-		for _, public := range []bool{false, true} {
-			code, err := generateSendCode(letters, 1, public, publicrelay.FallbackRelays())
-			require.NoError(t, err)
-			if letters {
-				require.Regexp(t, `^[a-z]{8}-[a-z]{8}-[a-z]{8}$`, code)
-			} else {
-				// All generated words must belong to a supported word list.
-				_, err = codephrase.ParseSSH(code + "-" + code)
-				require.NoError(t, err)
-			}
-			if public {
-				index, err := codephrase.RelayIndex(code, len(publicrelay.FallbackRelays()))
-				require.NoError(t, err)
-				require.Equal(t, 1, index)
-			}
-		}
 	}
 }
 
@@ -853,14 +659,6 @@ func TestLettersFlagPreservesSuppliedCode(t *testing.T) {
 	}
 }
 
-func TestLettersRejectsStoredMode(t *testing.T) {
-	t.Setenv("CROC_SECRET", "")
-	err := newApp().Run([]string{"croc", "--ignore-stdin", "send", "--store", "--letters", "unused"})
-	require.ErrorContains(t, err, "--letters applies to live-transfer codes")
-	err = newApp().Run([]string{"croc", "--ignore-stdin", "send", "--store", "--letters=false"})
-	require.ErrorContains(t, err, "must specify file")
-}
-
 func TestResolveSendSharedSecret(t *testing.T) {
 	t.Run("uses env secret", func(t *testing.T) {
 		got := resolveSendSharedSecret("generated-secret", "password-example")
@@ -875,307 +673,6 @@ func TestResolveSendSharedSecret(t *testing.T) {
 			t.Fatalf("expected existing secret, got %q", got)
 		}
 	})
-}
-
-func TestUsesPublicRelayOnlyForUnmodifiedDefaults(t *testing.T) {
-	tests := []struct {
-		name       string
-		args       []string
-		mutate     func(*croc.Options)
-		wantPublic bool
-	}{
-		{name: "defaults", args: []string{"croc", "send"}, wantPublic: true},
-		{name: "explicit relay", args: []string{"croc", "--relay", "relay.example:9009", "send"}},
-		{name: "explicit relay6", args: []string{"croc", "--relay6", "[::1]:9009", "send"}},
-		{name: "local only", args: []string{"croc", "--local", "send"}},
-		{
-			name: "remembered custom relay",
-			args: []string{"croc", "send"},
-			mutate: func(options *croc.Options) {
-				options.RelayAddress = "remembered.example:9009"
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := newApp()
-			for _, command := range app.Commands {
-				if command.Name != "send" {
-					continue
-				}
-				var got bool
-				command.Action = func(ctx *cli.Context) error {
-					options := croc.Options{
-						RelayAddress:  ctx.String("relay"),
-						RelayAddress6: ctx.String("relay6"),
-						OnlyLocal:     ctx.Bool("local"),
-					}
-					if tt.mutate != nil {
-						tt.mutate(&options)
-					}
-					got = usesPublicRelay(ctx, options)
-					return nil
-				}
-				if err := app.Run(tt.args); err != nil {
-					t.Fatal(err)
-				}
-				if got != tt.wantPublic {
-					t.Fatalf("usesPublicRelay = %v, want %v", got, tt.wantPublic)
-				}
-				return
-			}
-			t.Fatal("send command not found")
-		})
-	}
-}
-
-func TestAssignPublicRelayForCode(t *testing.T) {
-	relays := publicrelay.FallbackRelays()
-	codes := []string{
-		"Word-word-word",
-		"poker-hedge-floss",
-		"acid-acorn-acre",
-		"custom-passphrase",
-	}
-	// Exercise assignment to every current pool member, including new relays.
-	for index := range relays {
-		code, err := codephrase.GenerateForRelay(index, len(relays))
-		require.NoError(t, err)
-		codes = append(codes, code)
-	}
-	for _, code := range codes {
-		index, err := codephrase.RelayIndex(code, len(relays))
-		require.NoError(t, err)
-		address := relays[index]
-		options := croc.Options{SharedSecret: code, RelayAddress6: models.DEFAULT_RELAY6}
-		if err := assignPublicRelayForCode(&options, publicrelay.FallbackRelays()); err != nil {
-			t.Fatalf("assign %q: %v", code, err)
-		}
-		if options.RelayAddress != address || options.RelayAddress6 != "" || !options.PublicRelay {
-			t.Fatalf("assign %q = %#v", code, options)
-		}
-	}
-}
-
-func TestSelectBestPublicRelay(t *testing.T) {
-	probe := func(ctx context.Context, address string, _ time.Duration) (time.Duration, error) {
-		switch address {
-		case publicrelay.FallbackRelays()[0]:
-			select {
-			case <-ctx.Done():
-				return 0, ctx.Err()
-			case <-time.After(30 * time.Millisecond):
-				return 30 * time.Millisecond, nil
-			}
-		case publicrelay.FallbackRelays()[1]:
-			time.Sleep(10 * time.Millisecond)
-			return 10 * time.Millisecond, nil
-		default:
-			return 0, errors.New("unavailable")
-		}
-	}
-	index, err := selectBestPublicRelay(context.Background(), probe, publicrelay.FallbackRelays())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if index != 1 {
-		t.Fatalf("best relay index = %d, want 1", index)
-	}
-}
-
-func TestSelectBestPublicRelayHonorsCommandCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	startedProbe := make(chan struct{}, len(publicrelay.FallbackRelays()))
-	probe := func(ctx context.Context, _ string, _ time.Duration) (time.Duration, error) {
-		startedProbe <- struct{}{}
-		<-ctx.Done()
-		return 0, ctx.Err()
-	}
-	result := make(chan error, 1)
-	go func() {
-		_, err := selectBestPublicRelay(ctx, probe, publicrelay.FallbackRelays())
-		result <- err
-	}()
-	<-startedProbe
-	started := time.Now()
-	cancel()
-	select {
-	case err := <-result:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("relay selection cancellation returned %v", err)
-		}
-		if elapsed := time.Since(started); elapsed >= 500*time.Millisecond {
-			t.Fatalf("relay selection cancellation took %s", elapsed)
-		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("relay selection did not stop after cancellation")
-	}
-}
-
-func TestStoredSendHonorsCommandCancellation(t *testing.T) {
-	configDirectory := t.TempDir()
-	t.Setenv("CROC_CONFIG_DIR", configDirectory)
-	if err := writeVersionCheckCache(filepath.Join(configDirectory, versionCheckCacheName), versionCheckCache{
-		CheckedAt: time.Now().UTC(), LatestVersion: Version,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "payload.txt")
-	if err := os.WriteFile(file, []byte("payload"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	for _, command := range [][]string{{"send", "--store"}, {"store"}} {
-		t.Run(command[0], func(t *testing.T) {
-			started := time.Now()
-			args := append([]string{"croc", "--ignore-stdin"}, command...)
-			args = append(args, file)
-			err := newApp().RunContext(ctx, args)
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("stored send cancellation returned %v", err)
-			}
-			if elapsed := time.Since(started); elapsed >= 500*time.Millisecond {
-				t.Fatalf("stored send cancellation took %s", elapsed)
-			}
-		})
-	}
-}
-
-func TestBestPublicRelayCacheUsesAddressAndCurrentPoolOrder(t *testing.T) {
-	t.Setenv("CROC_CONFIG_DIR", t.TempDir())
-	relays := []string{"one:9009", "two:9009", "three:9009"}
-	if err := saveBestPublicRelay("two:9009"); err != nil {
-		t.Fatal(err)
-	}
-	index, err := loadBestPublicRelay(relays)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if index != 1 {
-		t.Fatalf("cached relay index = %d, want 1", index)
-	}
-	index, err = loadBestPublicRelay([]string{"three:9009", "one:9009", "two:9009"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if index != 2 {
-		t.Fatalf("reordered cached relay index = %d, want 2", index)
-	}
-	cacheFile, err := getBestRelayCacheFile(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(cacheFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Fatalf("cache permissions = %o, want 600", got)
-	}
-}
-
-func TestSelectPublicRelayCacheHitBypassesProbes(t *testing.T) {
-	t.Setenv("CROC_CONFIG_DIR", t.TempDir())
-	relays := publicrelay.FallbackRelays()
-	if err := saveBestPublicRelay(relays[2]); err != nil {
-		t.Fatal(err)
-	}
-	probes := 0
-	index, err := selectPublicRelay(context.Background(), func(context.Context, string, time.Duration) (time.Duration, error) {
-		probes++
-		return 0, errors.New("probe should not run")
-	}, publicrelay.FallbackRelays())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if index != 2 || probes != 0 {
-		t.Fatalf("selection = (%d, %d probes), want (2, 0)", index, probes)
-	}
-}
-
-func TestSelectPublicRelayReplacesInvalidCache(t *testing.T) {
-	for _, cached := range []string{"", "unknown:9009", " 2.getcroc.com:9009"} {
-		t.Run(fmt.Sprintf("cached_%q", cached), func(t *testing.T) {
-			configDir := t.TempDir()
-			t.Setenv("CROC_CONFIG_DIR", configDir)
-			if err := os.WriteFile(filepath.Join(configDir, "best-relay"), []byte(cached), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			winner := publicrelay.FallbackRelays()[1]
-			index, err := selectPublicRelay(context.Background(), func(ctx context.Context, address string, _ time.Duration) (time.Duration, error) {
-				if address == winner {
-					return time.Millisecond, nil
-				}
-				<-ctx.Done()
-				return 0, ctx.Err()
-			}, publicrelay.FallbackRelays())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if index != 1 {
-				t.Fatalf("selected index = %d, want 1", index)
-			}
-			contents, err := os.ReadFile(filepath.Join(configDir, "best-relay"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(contents) != winner {
-				t.Fatalf("cache = %q, want %q", contents, winner)
-			}
-		})
-	}
-}
-
-func TestSelectPublicRelayIgnoresCacheWriteFailure(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(configPath, []byte("file"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("CROC_CONFIG_DIR", configPath)
-	winner := publicrelay.FallbackRelays()[0]
-	index, err := selectPublicRelay(context.Background(), func(ctx context.Context, address string, _ time.Duration) (time.Duration, error) {
-		if address == winner {
-			return time.Millisecond, nil
-		}
-		<-ctx.Done()
-		return 0, ctx.Err()
-	}, publicrelay.FallbackRelays())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if index != 0 {
-		t.Fatalf("selected index = %d, want 0", index)
-	}
-}
-
-func TestRelayConnectionErrorClearsOnlyGeneratedPublicCache(t *testing.T) {
-	tests := []struct {
-		name      string
-		generated bool
-		err       error
-		wantCache bool
-	}{
-		{name: "relay failure", generated: true, err: fmt.Errorf("send: %w", croc.ErrRelayConnection)},
-		{name: "peer failure", generated: true, err: errors.New("peer disconnected"), wantCache: true},
-		{name: "custom code", err: croc.ErrRelayConnection, wantCache: true},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Setenv("CROC_CONFIG_DIR", t.TempDir())
-			if err := saveBestPublicRelay(publicrelay.FallbackRelays()[0]); err != nil {
-				t.Fatal(err)
-			}
-			clearBestPublicRelayOnSendError(test.generated, test.err)
-			_, err := os.Stat(filepath.Join(os.Getenv("CROC_CONFIG_DIR"), "best-relay"))
-			if test.wantCache && err != nil {
-				t.Fatalf("cache should remain: %v", err)
-			}
-			if !test.wantCache && !os.IsNotExist(err) {
-				t.Fatalf("cache should be removed, stat error = %v", err)
-			}
-		})
-	}
 }
 
 func TestShouldExitForUnixSendCode(t *testing.T) {
@@ -1457,27 +954,6 @@ func TestApplyRememberedReceiveOptions(t *testing.T) {
 				t.Fatalf("stdout=%v ask=%v confirm=%v quiet=%v, want stdout=%v ask=%v confirm=%v quiet=%v",
 					got.Stdout, got.Ask, got.Confirm, got.Quiet,
 					tt.want.Stdout, tt.want.Ask, tt.want.Confirm, tt.want.Quiet)
-			}
-		})
-	}
-}
-
-func TestWriteTailcatRelayFallbackWarning(t *testing.T) {
-	for _, test := range []struct {
-		name       string
-		quiet      bool
-		downgraded bool
-		want       string
-	}{
-		{name: "downgraded", downgraded: true, want: tailcatRelayFallbackWarning + "\n"},
-		{name: "quiet", quiet: true, downgraded: true},
-		{name: "unchanged"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			var output strings.Builder
-			writeTailcatRelayFallbackWarning(&output, test.quiet, test.downgraded)
-			if got := output.String(); got != test.want {
-				t.Fatalf("warning output = %q; want %q", got, test.want)
 			}
 		})
 	}

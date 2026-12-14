@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,13 +17,11 @@ import (
 
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/codephrase"
-	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/croc"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/pakekey"
-	"github.com/schollz/croc/v11/src/publicrelay"
-	"github.com/schollz/croc/v11/src/storeclient"
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/schollz/croc/v11/src/tcp"
 	"github.com/schollz/croc/v11/src/termui"
 	"github.com/schollz/croc/v11/src/utils"
@@ -32,10 +31,6 @@ import (
 
 // Version specifies the version
 var Version = buildversion.Value
-
-var resolvePublicDirectory = func(ctx context.Context) (publicrelay.Directory, error) {
-	return publicrelay.DefaultResolver().Resolve(ctx)
-}
 
 // Run will run the command line program
 func Run() (err error) {
@@ -94,7 +89,7 @@ func newApp() *cli.App {
 	app.Name = "croc"
 	app.Version = Version
 	app.Compiled = time.Now()
-	app.Usage = "securely transfer files or share a terminal"
+	app.Usage = "securely transfer files over QUIC (croc-quic, incompatible with TCP croc)"
 	app.UsageText = `croc [GLOBAL OPTIONS] [COMMAND] [COMMAND OPTIONS] [filename(s) or folder]
 
    USAGE EXAMPLES:
@@ -119,103 +114,54 @@ func newApp() *cli.App {
    Receive a file using code:
       croc secret-code
 
-   Receive a file using a browser link:
-      croc 'https://getcroc.com/?code=secret-code'
+   Run a relay (one UDP port) and print its certificate fingerprint:
+      croc relay --port 9009
 
-   Store files for later download:
-      croc store --downloads 3 --expiration 3d file.txt
-
-   Share a terminal:
-      croc ssh
-
-   Join a shared terminal:
-      CROC_SECRET=six-word-invitation croc ssh`
+   Send and receive through it (croc-quic has no public relay):
+      croc --relay relay.example:9009 --relay-cert-sha256 <fingerprint> send file.txt
+      croc --relay relay.example:9009 --relay-cert-sha256 <fingerprint> secret-code`
 	app.Commands = []*cli.Command{
 		{
 			Name:        "send",
 			Usage:       "send file(s), or folder (see options with croc send -h)",
 			Description: "send file(s), or folder",
 			ArgsUsage:   "[filename(s) or folder]",
-			Flags: append([]cli.Flag{
+			Flags: []cli.Flag{
 				&cli.BoolFlag{Name: "zip", Usage: "zip folder before sending"},
 				&cli.StringFlag{Name: "code", Aliases: []string{"c"}, Usage: "codephrase used to connect to relay (at least 6 characters)"},
 				&cli.BoolFlag{Name: "letters", Usage: "generate three groups of eight random lowercase letters when no code is supplied"},
-				&cli.StringFlag{Name: "transport", Value: string(croc.TransportAuto), Usage: "sender file data transport (auto, derp, relay)"},
+				&cli.StringFlag{Name: "transport", Value: string(croc.TransportAuto), Usage: "sender file data transport; croc-quic always uses QUIC streams through the relay (derp falls back to it)"},
 				&cli.StringFlag{Name: "hash", Value: "xxhash", Usage: "hash algorithm (xxhash, imohash, md5, highway)"},
 				&cli.StringFlag{Name: "text", Aliases: []string{"t"}, Usage: "send some text"},
-				&cli.BoolFlag{Name: "no-local", Usage: "disable local relay when sending"},
-				&cli.BoolFlag{Name: "no-multi", Usage: "disable multiplexing"},
+				&cli.BoolFlag{Name: "no-local", Usage: "ignored: croc-quic never starts a local relay"},
+				&cli.BoolFlag{Name: "no-multi", Usage: "use a single data stream (same as --streams 1)"},
 				&cli.BoolFlag{Name: "git", Usage: "enable .gitignore respect / don't send ignored files"},
-				&cli.IntFlag{Name: "port", Value: 9009, Usage: "base port for the relay"},
-				&cli.IntFlag{Name: "transfers", Value: 4, Usage: "number of ports to use for transfers"},
-				&cli.BoolFlag{Name: "qrcode", Aliases: []string{"qr"}, Usage: "show the web receive URL as a qrcode"},
+				&cli.BoolFlag{Name: "qrcode", Aliases: []string{"qr"}, Usage: "ignored: croc-quic has no web receive link to show"},
 				&cli.StringFlag{Name: "exclude", Value: "", Usage: "exclude files if they contain any of the comma separated strings"},
 				&cli.StringFlag{Name: "exclude-file", Value: "", Usage: "exclude files matching any of the comma separated relative paths exactly"},
-				&cli.StringFlag{Name: "socks5", Value: "", Usage: "SOCKS5 proxy address (relay DNS is resolved by the proxy)", EnvVars: []string{"SOCKS5_PROXY"}},
-				&cli.StringFlag{Name: "connect", Value: "", Usage: "add a http proxy", EnvVars: []string{"HTTP_PROXY"}},
-				&cli.BoolFlag{Name: "store", Usage: "upload encrypted files for a finite lifetime or a limited number of verified downloads"},
-			}, storedUploadFlags("store-")...),
+				&cli.StringFlag{Name: "socks5", Value: "", Usage: "not supported: croc-quic sends only QUIC over UDP"},
+				&cli.StringFlag{Name: "connect", Value: "", Usage: "not supported: croc-quic sends only QUIC over UDP"},
+			},
 			HelpName: "croc send",
 			Action:   send,
 		},
 		{
-			Name:        "store",
-			Usage:       "upload encrypted files for later download",
-			Description: "store regular files with a download limit and expiration",
-			ArgsUsage:   "[filename(s)]",
-			Flags: append(storedUploadFlags(""),
-				&cli.StringFlag{Name: "socks5", Value: "", Usage: "SOCKS5 proxy address (relay DNS is resolved by the proxy)", EnvVars: []string{"SOCKS5_PROXY"}},
-				&cli.StringFlag{Name: "connect", Value: "", Usage: "add a http proxy", EnvVars: []string{"HTTP_PROXY"}},
-
-				&cli.BoolFlag{Name: "qrcode", Aliases: []string{"qr"}, Usage: "show the web receive URL as a qrcode"},
-			),
-			HelpName: "croc store",
-			Action:   send,
-		},
-		{
-			Name:        "ssh",
-			Usage:       "share or join a secure, collaborative terminal",
-			Description: "start without a code to host; provide a six-word code to join",
-			ArgsUsage:   "[six-word-code]",
-			Flags: []cli.Flag{
-				&cli.BoolFlag{Name: "headless", Usage: "host without attaching the local terminal"},
-				&cli.DurationFlag{Name: "duration", Value: 12 * time.Hour, Usage: "maximum hosted session lifetime"},
-				&cli.DurationFlag{Name: "reconnect-window", Value: 2 * time.Minute, Usage: "how long a guest retries after a connection loss"},
-				&cli.BoolFlag{Name: "no-reconnect", Usage: "disable automatic guest reconnection"},
-				&cli.StringFlag{Name: "transport", Value: "auto", Usage: "guest transport (auto, tailcat, relay)"},
-				&cli.StringFlag{Name: "dir", Value: ".", Usage: "working directory for a hosted shell"},
-			},
-			HelpName: "croc ssh",
-			Action:   sshSession,
-		},
-		{
-			Name:        "update",
-			Aliases:     []string{"upgrade"},
-			Usage:       "prepare croc-update to install the latest croc release",
-			Description: "install or update the adjacent croc-update utility, then print the command to update croc; package-managed installs use their package manager",
-			Flags: []cli.Flag{
-				&cli.BoolFlag{Name: "check", Usage: "check for a newer release without installing it"},
-				&cli.BoolFlag{Name: "yes", Usage: "install the updater without confirmation (OS authentication may still be required)"},
-				&cli.BoolFlag{Name: "register-installer", Hidden: true},
-				&cli.StringFlag{Name: "internal-install-version", Hidden: true},
-			},
-			HelpName: "croc update",
-			Action:   updateCommand,
-		},
-		{
 			Name:        "relay",
-			Usage:       "start your own relay (optional)",
-			Description: "start relay",
+			Usage:       "start a croc-quic relay (one UDP port)",
+			Description: "start a QUIC relay; it prints the SHA-256 fingerprint of its certificate for --relay-cert-sha256",
 			HelpName:    "croc relay",
 			Action:      relay,
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "host", Usage: "host of the relay"},
-				&cli.StringFlag{Name: "ports", Value: "9009,9010,9011,9012,9013", Usage: "ports of the relay", EnvVars: []string{"CROC_PORTS"}},
-				&cli.IntFlag{Name: "port", Value: 9009, Usage: "base port for the relay", EnvVars: []string{"CROC_PORT"}},
-				&cli.IntFlag{Name: "transfers", Value: 5, Usage: "number of ports to use for relay"},
-				&cli.IntFlag{Name: "max-rooms-open", Value: tcp.DEFAULT_MAX_ROOMS_OPEN, Usage: "maximum waiting rooms per relay port", EnvVars: []string{"CROC_MAX_ROOMS_OPEN"}},
-				&cli.IntFlag{Name: "max-pending-handshakes", Value: tcp.DEFAULT_MAX_PENDING_HANDSHAKES, Usage: "maximum incomplete handshakes per relay port", EnvVars: []string{"CROC_MAX_PENDING_HANDSHAKES"}},
-				&cli.IntFlag{Name: "max-pending-handshakes-per-source", Value: tcp.DEFAULT_MAX_PENDING_HANDSHAKES_PER_SOURCE, Usage: "maximum incomplete handshakes per source IP per relay port", EnvVars: []string{"CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE"}},
+				&cli.IntFlag{Name: "port", Value: 9009, Usage: "UDP port of the relay (all QUIC connections and streams)", EnvVars: []string{"CROC_PORT"}},
+				&cli.StringFlag{Name: "tls-cert", Usage: "PEM certificate chain of the relay (default: generate a self-signed certificate)", EnvVars: []string{"CROC_TLS_CERT"}},
+				&cli.StringFlag{Name: "tls-key", Usage: "PEM private key for --tls-cert", EnvVars: []string{"CROC_TLS_KEY"}},
+				&cli.BoolFlag{Name: "retry", Usage: "validate client addresses with a QUIC Retry before admitting them (costs one round trip)", EnvVars: []string{"CROC_RETRY"}},
+				&cli.IntFlag{Name: "retry-above", Value: tcp.DEFAULT_RETRY_ABOVE_HANDSHAKES, Usage: "validate client addresses with a QUIC Retry while at least this many QUIC handshakes are in progress (0: only with --retry)", EnvVars: []string{"CROC_RETRY_ABOVE"}},
+				&cli.IntFlag{Name: "max-conns-per-source", Value: tcp.DEFAULT_MAX_CONNECTIONS_PER_SOURCE, Usage: "maximum QUIC connections open at once from one source IP (0: no limit)", EnvVars: []string{"CROC_MAX_CONNS_PER_SOURCE"}},
+				&cli.IntFlag{Name: "max-rooms-open", Value: tcp.DEFAULT_MAX_ROOMS_OPEN, Usage: "maximum waiting rooms", EnvVars: []string{"CROC_MAX_ROOMS_OPEN"}},
+				&cli.IntFlag{Name: "max-pending-handshakes", Value: tcp.DEFAULT_MAX_PENDING_HANDSHAKES, Usage: "maximum incomplete stream handshakes", EnvVars: []string{"CROC_MAX_PENDING_HANDSHAKES"}},
+				&cli.IntFlag{Name: "max-pending-handshakes-per-source", Value: tcp.DEFAULT_MAX_PENDING_HANDSHAKES_PER_SOURCE, Usage: "maximum incomplete stream handshakes per source IP", EnvVars: []string{"CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE"}},
 				&cli.DurationFlag{Name: "first-message-timeout", Value: tcp.DEFAULT_FIRST_MESSAGE_TIMEOUT, Usage: "maximum time from accepting a connection to its first complete protocol message", EnvVars: []string{"CROC_FIRST_MESSAGE_TIMEOUT"}},
 				&cli.DurationFlag{Name: "handshake-timeout", Value: tcp.DEFAULT_HANDSHAKE_TIMEOUT, Usage: "maximum time for an initial relay handshake", EnvVars: []string{"CROC_HANDSHAKE_TIMEOUT"}},
 				&cli.IntFlag{Name: "source-join-limit", Value: tcp.DEFAULT_SOURCE_JOIN_LIMIT, Usage: "maximum room joins per source IP in the admission window", EnvVars: []string{"CROC_SOURCE_JOIN_LIMIT"}},
@@ -255,19 +201,25 @@ func newApp() *cli.App {
 		&cli.BoolFlag{Name: "quiet", Usage: "disable output except required SAS verification"},
 		&cli.BoolFlag{Name: "disable-clipboard", Usage: "disable copy to clipboard"},
 		&cli.BoolFlag{Name: "extended-clipboard", Usage: "copy full command with secret as env variable to clipboard"},
-		&cli.BoolFlag{Name: "no-update-check", Usage: "skip the update check on send and receive", EnvVars: []string{"CROC_NO_UPDATE_CHECK"}},
-		&cli.StringFlag{Name: "revoke", Usage: "revoke a stored transfer using its local sender receipt"},
-		&cli.StringFlag{Name: "multicast", Value: "239.255.255.250", Usage: "multicast address to use for local discovery"},
+		&cli.BoolFlag{Name: "no-update-check", Hidden: true, Usage: "ignored: croc-quic has no update check"},
+		&cli.StringFlag{Name: "multicast", Value: "239.255.255.250", Usage: "ignored: croc-quic has no local discovery"},
 		&cli.StringFlag{Name: "pake", Value: string(pakekey.ModeAuto), Usage: "peer key exchange (auto prefers PQ with SPAKE2 compatibility; pq requires P-384/ML-KEM-1024; spake2 requires SPAKE2)"},
 		&cli.StringFlag{Name: "curve", Value: pakekey.DefaultCurve, Usage: "choose a peer key-exchange curve and select SPAKE2 (" + strings.Join(pake.AvailableCurves(), ", ") + ")"},
-		&cli.StringFlag{Name: "ip", Value: "", Usage: "set sender ip if known e.g. 10.0.0.1:9009, [::1]:9009"},
-		&cli.StringFlag{Name: "relay", Value: models.DEFAULT_RELAY, Usage: "address of the relay", EnvVars: []string{"CROC_RELAY"}},
-		&cli.StringFlag{Name: "relay6", Value: models.DEFAULT_RELAY6, Usage: "ipv6 address of the relay", EnvVars: []string{"CROC_RELAY6"}},
+		&cli.StringFlag{Name: "ip", Value: "", Usage: "not supported: croc-quic always goes through the relay"},
+		&cli.StringFlag{Name: "relay", Value: models.DEFAULT_RELAY, Usage: "address (host:port) of the croc-quic relay; required", EnvVars: []string{"CROC_RELAY"}},
+		&cli.StringFlag{Name: "relay6", Value: models.DEFAULT_RELAY6, Usage: "ipv6 address of the croc-quic relay", EnvVars: []string{"CROC_RELAY6"}},
+		&cli.IntFlag{Name: "streams", Value: quictransport.DefaultStreams, Usage: fmt.Sprintf("number of QUIC data streams (1-%d); the receiver follows the sender", quictransport.MaxStreams), EnvVars: []string{"CROC_STREAMS"}},
+		&cli.IntFlag{Name: "chunk-size", Value: 0, Usage: fmt.Sprintf("bytes of file data per encrypted chunk (%d-%d; default %d, as croc v11); the receiver follows the sender", croc.MinChunkSize, croc.MaxChunkSize, croc.DefaultChunkSize), EnvVars: []string{"CROC_CHUNK_SIZE"}},
+		&cli.BoolFlag{Name: "experiment-conn-per-stream", Hidden: true, Usage: "experiment E5 only: open every stream on its own QUIC connection"},
+		&cli.StringFlag{Name: "relay-cert-sha256", Usage: "trust the relay certificate with this SHA-256 fingerprint (printed by `croc relay`)", EnvVars: []string{"CROC_RELAY_CERT_SHA256"}},
+		&cli.StringFlag{Name: "ca-cert", Usage: "PEM CA file used instead of the system roots to verify the relay", EnvVars: []string{"CROC_CA_CERT"}},
+		&cli.StringFlag{Name: "qlog", Usage: "debug: write qlog traces of the QUIC connections into this directory (also for `croc --qlog DIR relay`)"},
+		&cli.StringFlag{Name: "tls-keylog", Usage: "debug: append TLS secrets to this file so captures can be decrypted (exposes the QUIC layer, not the end-to-end encryption)"},
 		&cli.StringFlag{Name: "out", Value: ".", Usage: "specify an output folder to receive the file"},
 		&cli.StringFlag{Name: "pass", Value: models.DEFAULT_PASSPHRASE, Usage: "password for the relay", EnvVars: []string{"CROC_PASS"}},
-		&cli.StringFlag{Name: "web-url", Value: "https://getcroc.com", Usage: "web client origin for the receive link and QR code", EnvVars: []string{"CROC_WEB_URL"}},
-		&cli.StringFlag{Name: "socks5", Value: "", Usage: "SOCKS5 proxy address (relay DNS is resolved by the proxy)", EnvVars: []string{"SOCKS5_PROXY"}},
-		&cli.StringFlag{Name: "connect", Value: "", Usage: "add a http proxy", EnvVars: []string{"HTTP_PROXY"}},
+		&cli.StringFlag{Name: "web-url", Value: "https://getcroc.com", Usage: "ignored: the croc web client cannot join a croc-quic transfer", EnvVars: []string{"CROC_WEB_URL"}},
+		&cli.StringFlag{Name: "socks5", Value: "", Usage: "not supported: croc-quic sends only QUIC over UDP"},
+		&cli.StringFlag{Name: "connect", Value: "", Usage: "not supported: croc-quic sends only QUIC over UDP"},
 		&cli.StringFlag{Name: "throttleUpload", Value: "", Usage: "throttle the upload speed e.g. 500k"},
 	}
 	app.EnableBashCompletion = true
@@ -276,11 +228,6 @@ func newApp() *cli.App {
 	app.Action = func(c *cli.Context) error {
 		if c.Args().First() == "serve" {
 			return errors.New("the web server has moved to the standalone croc-web binary")
-		}
-		if c.IsSet("revoke") {
-			comm.Socks5Proxy = c.String("socks5")
-			comm.HttpProxy = c.String("connect")
-			return revokeStored(c, c.String("revoke"))
 		}
 
 		allStringsAreFiles := func(strs []string) bool {
@@ -387,13 +334,6 @@ func setDebugLevel(c *cli.Context) {
 	} else if c.Bool("debug") {
 		log.SetLevel("debug")
 		log.Debug("debug mode on")
-		// print the public IP address
-		ip, err := utils.PublicIPContext(c.Context)
-		if err == nil {
-			log.Debugf("public IP address: %s", ip)
-		} else {
-			log.Debug(err)
-		}
 
 	} else {
 		log.SetLevel("info")
@@ -416,14 +356,6 @@ func getClassicConfigFile(requireValidPath bool) string {
 		return ""
 	}
 	return path.Join(configFile, "classic_enabled")
-}
-
-func getBestRelayCacheFile(requireValidPath bool) (string, error) {
-	configDir, err := utils.GetConfigDir(requireValidPath)
-	if err != nil {
-		return "", err
-	}
-	return path.Join(configDir, "best-relay"), nil
 }
 
 func getReceiveConfigFile(requireValidPath bool) (string, error) {
@@ -465,127 +397,6 @@ func generateSendCode(letters bool, relayIndex int, publicRelayMode bool, relays
 	return codephrase.Generate()
 }
 
-func usesPublicRelay(c *cli.Context, options croc.Options) bool {
-	return !c.IsSet("relay") &&
-		!c.IsSet("relay6") &&
-		!options.OnlyLocal &&
-		options.IP == "" &&
-		options.RelayAddress == models.DEFAULT_RELAY &&
-		options.RelayAddress6 == models.DEFAULT_RELAY6
-}
-
-func assignPublicRelay(options *croc.Options, relayIndex int, relays []string) error {
-	if relayIndex < 0 || relayIndex >= len(relays) {
-		return codephrase.ErrInvalidRelayIndex
-	}
-	options.RelayAddress = relays[relayIndex]
-	options.RelayAddress6 = ""
-	options.PublicRelay = true
-	log.Debugf("public relay index %d selected: %s", relayIndex, options.RelayAddress)
-	return nil
-}
-
-func assignPublicRelayForCode(options *croc.Options, relays []string) error {
-	relayIndex, err := codephrase.RelayIndex(options.SharedSecret, len(relays))
-	if err != nil {
-		return err
-	}
-	log.Debugf("code maps to public relay index %d", relayIndex)
-	if err := assignPublicRelay(options, relayIndex, relays); err != nil {
-		return err
-	}
-	if !options.IsSender {
-		options.RelayCandidates = publicrelay.LegacyCandidates(options.SharedSecret, relays)
-	}
-	return nil
-}
-
-func selectBestPublicRelay(ctx context.Context, probe publicrelay.Probe, relays []string) (int, error) {
-	best, duration, err := publicrelay.SelectFirst(
-		ctx,
-		relays,
-		publicrelay.ProbeTimeout,
-		probe,
-	)
-	if err == nil {
-		log.Debugf("public relay %d (%s) won probe race in %s", best, relays[best], duration)
-	}
-	return best, err
-}
-
-func loadBestPublicRelay(relays []string) (int, error) {
-	cacheFile, err := getBestRelayCacheFile(false)
-	if err != nil {
-		return 0, err
-	}
-	contents, err := os.ReadFile(cacheFile)
-	if err != nil {
-		return 0, err
-	}
-	address := string(contents)
-	for index, relay := range relays {
-		if address == relay {
-			log.Debugf("using cached public relay %d (%s) from %s", index, address, cacheFile)
-			return index, nil
-		}
-	}
-	return 0, fmt.Errorf("cached public relay %q is not in the configured pool", address)
-}
-
-func saveBestPublicRelay(address string) error {
-	cacheFile, err := getBestRelayCacheFile(true)
-	if err != nil {
-		return err
-	}
-	if err = writePrivateConfigFile(cacheFile, []byte(address)); err != nil {
-		return err
-	}
-	log.Debugf("cached public relay %s in %s", address, cacheFile)
-	return nil
-}
-
-func clearBestPublicRelay() {
-	cacheFile, err := getBestRelayCacheFile(false)
-	if err != nil {
-		log.Debugf("could not locate public relay cache: %v", err)
-		return
-	}
-	if err = os.Remove(cacheFile); err != nil && !os.IsNotExist(err) {
-		log.Warnf("could not clear public relay cache %s: %v", cacheFile, err)
-		return
-	}
-	log.Debugf("cleared public relay cache %s", cacheFile)
-}
-
-func clearBestPublicRelayOnSendError(generatedPublicCode bool, err error) {
-	if generatedPublicCode && errors.Is(err, croc.ErrRelayConnection) {
-		clearBestPublicRelay()
-	}
-}
-
-func selectPublicRelay(ctx context.Context, probe publicrelay.Probe, relays []string) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	if relayIndex, err := loadBestPublicRelay(relays); err == nil {
-		return relayIndex, nil
-	} else if !os.IsNotExist(err) {
-		log.Debugf("ignoring invalid public relay cache: %v", err)
-	}
-
-	relayIndex, err := selectBestPublicRelay(ctx, probe, relays)
-	if err != nil {
-		return 0, err
-	}
-	if err = ctx.Err(); err != nil {
-		return 0, err
-	}
-	if err = saveBestPublicRelay(relays[relayIndex]); err != nil {
-		log.Warnf("could not cache public relay selection: %v", err)
-	}
-	return relayIndex, nil
-}
-
 func shouldExitForUnixSendCode(goos string, codeFlagSet, classicInsecureMode bool, envSecret string) bool {
 	return goos != "windows" && codeFlagSet && !classicInsecureMode && envSecret == ""
 }
@@ -594,9 +405,6 @@ func applyRememberedSendOptions(c *cli.Context, options *croc.Options, remembere
 	// Update anything that isn't explicitly set.
 	if !c.IsSet("no-local") {
 		options.DisableLocal = remembered.DisableLocal
-	}
-	if !c.IsSet("ports") && len(remembered.RelayPorts) > 0 {
-		options.RelayPorts = remembered.RelayPorts
 	}
 	if !c.IsSet("code") {
 		options.SharedSecret = remembered.SharedSecret
@@ -659,7 +467,7 @@ func applyRememberedSendOptions(c *cli.Context, options *croc.Options, remembere
 	}
 }
 
-const tailcatRelayFallbackWarning = "Tailcat is unavailable in this build; using the croc relay instead."
+const tailcatRelayFallbackWarning = "Tailcat/DERP is not part of croc-quic; using the QUIC relay instead."
 
 func resolveSendTransport(options *croc.Options) (downgraded bool, err error) {
 	options.Transport, downgraded, err = croc.ResolveTransportMode(string(options.Transport))
@@ -673,17 +481,52 @@ func writeTailcatRelayFallbackWarning(output io.Writer, quiet, downgraded bool) 
 	fmt.Fprintln(output, tailcatRelayFallbackWarning)
 }
 
-// parseRelayPorts splits a comma-separated --ports value, trimming whitespace
-// around each entry and dropping empties. This keeps "9009, 9010," working the
-// same as "9009,9010" instead of producing invalid port strings like " 9010".
-func parseRelayPorts(portsFlag string) []string {
-	var ports []string
-	for p := range strings.SplitSeq(portsFlag, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			ports = append(ports, p)
+// rejectProxyFlags refuses the options of TCP croc that croc-quic cannot
+// honour: a SOCKS5 or HTTP CONNECT proxy carries TCP, and --local / --ip
+// select croc's local relay and LAN discovery, which croc-quic removed.
+// croc-quic sends only QUIC over UDP to the configured relay.
+func rejectProxyFlags(c *cli.Context) error {
+	// send defines --socks5 and --connect too; the command's own (unset)
+	// flag would hide the global one, so check every level.
+	for _, ctx := range c.Lineage() {
+		for _, name := range []string{"socks5", "connect"} {
+			if ctx.String(name) != "" {
+				return fmt.Errorf("--%s is not supported: croc-quic sends only QUIC over UDP to the relay and has no proxy or TCP fallback", name)
+			}
 		}
 	}
-	return ports
+	if c.Bool("local") || c.String("ip") != "" {
+		return errors.New("--local and --ip are not available in croc-quic: every transfer goes through a QUIC relay")
+	}
+	return nil
+}
+
+// errNoRelay is returned when no relay address was configured: croc-quic has
+// no public relay.
+var errNoRelay = errors.New("croc-quic has no public relay: pass --relay host:port (or set CROC_RELAY) and the relay's --relay-cert-sha256")
+
+func requireRelay(options croc.Options) error {
+	if strings.TrimSpace(options.RelayAddress) == "" && strings.TrimSpace(options.RelayAddress6) == "" {
+		return errNoRelay
+	}
+	return nil
+}
+
+// quicOptions copies the croc-quic transport flags into options.
+func quicOptions(c *cli.Context, options *croc.Options) {
+	options.Streams = c.Int("streams")
+	options.ChunkSize = c.Int("chunk-size")
+	options.ConnPerStream = c.Bool("experiment-conn-per-stream")
+	options.RelayCertSHA256 = c.String("relay-cert-sha256")
+	options.RelayCACert = c.String("ca-cert")
+	options.QlogDir = c.String("qlog")
+	options.TLSKeyLogFile = c.String("tls-keylog")
+	if options.QlogDir != "" {
+		fmt.Fprintf(os.Stderr, "warning: writing qlog traces to %s (debugging only)\n", options.QlogDir)
+	}
+	if options.TLSKeyLogFile != "" {
+		fmt.Fprintf(os.Stderr, "warning: writing TLS secrets to %s; anyone with this file can decrypt the QUIC layer of a capture\n", options.TLSKeyLogFile)
+	}
 }
 
 func validateTransferPakeOptions(c *cli.Context, options *croc.Options) error {
@@ -711,37 +554,13 @@ func send(c *cli.Context) (err error) {
 	if mode == pakekey.ModePQ && c.IsSet("curve") {
 		return errors.New("--curve is only available with --pake spake2; pq uses the fixed P-384/ML-KEM-1024 suite")
 	}
-	finishVersionCheck := startTransferVersionCheck(c, getSendConfigFile(false))
-	defer finishVersionCheck()
-
 	setDebugLevel(c)
-	comm.Socks5Proxy = c.String("socks5")
-	comm.HttpProxy = c.String("connect")
+	if err = rejectProxyFlags(c); err != nil {
+		return err
+	}
 	transport, err := croc.ParseTransportMode(c.String("transport"))
 	if err != nil {
 		return err
-	}
-	stored := c.Bool("store") || (c.Command != nil && c.Command.Name == "store")
-	if stored && transport != croc.TransportAuto {
-		return errors.New("--transport must be auto for stored transfers")
-	}
-	if stored {
-		if mode == pakekey.ModePQ {
-			return errors.New("--pake pq is only supported for live transfers")
-		}
-		if c.Bool("letters") {
-			return errors.New("--letters applies to live-transfer codes and cannot be combined with --store")
-		}
-		return sendStored(c)
-	}
-
-	portParam := c.Int("port")
-	if portParam == 0 {
-		portParam = 9009
-	}
-	transfersParam := c.Int("transfers")
-	if transfersParam == 0 {
-		transfersParam = 4
 	}
 	excludeStrings := []string{}
 	for v := range strings.SplitSeq(c.String("exclude"), ",") {
@@ -758,11 +577,6 @@ func send(c *cli.Context) (err error) {
 		}
 	}
 
-	ports := make([]string, transfersParam+1)
-	for i := 0; i <= transfersParam; i++ {
-		ports[i] = strconv.Itoa(portParam + i)
-	}
-
 	crocOptions := croc.Options{
 		SharedSecret:      c.String("code"),
 		IsSender:          true,
@@ -774,7 +588,6 @@ func send(c *cli.Context) (err error) {
 		DisableLocal:      c.Bool("no-local"),
 		OnlyLocal:         c.Bool("local"),
 		IgnoreStdin:       c.Bool("ignore-stdin"),
-		RelayPorts:        ports,
 		Ask:               c.Bool("ask"),
 		Confirm:           c.Bool("confirm"),
 		VerifySAS:         newSASTerminalVerifier(os.Stderr),
@@ -801,6 +614,7 @@ func send(c *cli.Context) (err error) {
 		NoUpdateCheck:     c.Bool("no-update-check"),
 		Transport:         transport,
 	}
+	quicOptions(c, &crocOptions)
 	if crocOptions.RelayAddress != models.DEFAULT_RELAY {
 		crocOptions.RelayAddress6 = ""
 	} else if crocOptions.RelayAddress6 != models.DEFAULT_RELAY6 {
@@ -819,25 +633,14 @@ func send(c *cli.Context) (err error) {
 	if err = validateTransferPakeOptions(c, &crocOptions); err != nil {
 		return err
 	}
+	if err = requireRelay(crocOptions); err != nil {
+		return err
+	}
 	downgradedTransport, err := resolveSendTransport(&crocOptions)
 	if err != nil {
 		return err
 	}
-	if crocOptions.OnlyLocal && crocOptions.Transport != croc.TransportAuto {
-		return errors.New("--transport must be auto for local-only transfers")
-	}
-	if crocOptions.ShowQrCode && crocOptions.Transport == croc.TransportDERP {
-		return errors.New("--transport derp cannot be combined with --qrcode")
-	}
 	writeTailcatRelayFallbackWarning(os.Stderr, crocOptions.Quiet, downgradedTransport)
-	publicRelayMode := usesPublicRelay(c, crocOptions)
-	var publicDirectory publicrelay.Directory
-	if publicRelayMode {
-		publicDirectory, err = resolvePublicDirectory(c.Context)
-		if err != nil {
-			return err
-		}
-	}
 
 	var fnames []string
 	stdinIsPipe := false
@@ -898,27 +701,11 @@ Or you can go back to the classic croc behavior by enabling classic mode:
 		os.Exit(0)
 	}
 
-	generatedPublicCode := len(crocOptions.SharedSecret) == 0 && publicRelayMode
 	if len(crocOptions.SharedSecret) == 0 {
-		var relayIndex int
-		if publicRelayMode {
-			relayIndex, err = selectPublicRelay(c.Context, tcp.MeasureServerLatencyContext, publicDirectory.Addresses)
-			if err != nil {
-				return err
-			}
-		}
-		crocOptions.SharedSecret, err = generateSendCode(c.Bool("letters"), relayIndex, publicRelayMode, publicDirectory.Addresses)
+		// croc-quic has no public relay pool, so the code carries no relay index.
+		crocOptions.SharedSecret, err = generateSendCode(c.Bool("letters"), 0, false, nil)
 		if err != nil {
 			return fmt.Errorf("could not generate code phrase: %w", err)
-		}
-		if publicRelayMode {
-			if err = assignPublicRelay(&crocOptions, relayIndex, publicDirectory.Addresses); err != nil {
-				return err
-			}
-		}
-	} else if publicRelayMode {
-		if err = assignPublicRelayForCode(&crocOptions, publicDirectory.Addresses); err != nil {
-			return fmt.Errorf("could not select public relay: %w", err)
 		}
 	}
 	minimalFileInfos, emptyFoldersToTransfer, totalNumberFolders, err := croc.GetFilesInfoWithExactExclusionsContext(c.Context, fnames, crocOptions.ZipFolder, crocOptions.GitIgnore, crocOptions.Exclude, crocOptions.ExcludeFile)
@@ -979,12 +766,7 @@ Or you can go back to the classic croc behavior by enabling classic mode:
 	// save the config
 	saveConfig(c, crocOptions)
 	err = cr.Send(minimalFileInfos, emptyFoldersToTransfer, totalNumberFolders)
-	clearBestPublicRelayOnSendError(generatedPublicCode, err)
 	return
-}
-
-func getStdin() (fnames []string, err error) {
-	return getStdinContext(context.Background())
 }
 
 func getStdinContext(ctx context.Context) (fnames []string, err error) {
@@ -1157,18 +939,8 @@ func receive(c *cli.Context) (err error) {
 	if mode == pakekey.ModePQ && c.IsSet("curve") {
 		return errors.New("--curve is only available with --pake spake2; pq uses the fixed P-384/ML-KEM-1024 suite")
 	}
-	rememberedConfigFile, _ := getReceiveConfigFile(false)
-	finishVersionCheck := startTransferVersionCheck(c, rememberedConfigFile)
-	defer finishVersionCheck()
-
-	comm.Socks5Proxy = c.String("socks5")
-	comm.HttpProxy = c.String("connect")
-	if storedToken := strings.TrimSpace(os.Getenv("CROC_STORE_TOKEN")); storedToken != "" {
-		setDebugLevel(c)
-		if mode == pakekey.ModePQ {
-			return errors.New("--pake pq is only supported for live transfers")
-		}
-		return receiveStored(c, storedToken)
+	if err = rejectProxyFlags(c); err != nil {
+		return err
 	}
 	crocOptions := croc.Options{
 		SharedSecret:      c.String("code"),
@@ -1196,6 +968,7 @@ func receive(c *cli.Context) (err error) {
 		NoUpdateCheck:     c.Bool("no-update-check"),
 		Transport:         croc.TransportAuto,
 	}
+	quicOptions(c, &crocOptions)
 	if crocOptions.RelayAddress != models.DEFAULT_RELAY {
 		crocOptions.RelayAddress6 = ""
 	} else if crocOptions.RelayAddress6 != models.DEFAULT_RELAY6 {
@@ -1213,26 +986,6 @@ func receive(c *cli.Context) (err error) {
 		phrase = append(phrase, c.Args().Tail()...)
 		crocOptions.SharedSecret = strings.Join(phrase, "-")
 	}
-	if storeclient.IsStoredValue(crocOptions.SharedSecret) {
-		setDebugLevel(c)
-		if runtime.GOOS != "windows" && !utils.Exists(getClassicConfigFile(true)) {
-			fmt.Print(`For security, stored-transfer links are not accepted as command-line
-arguments on UNIX systems because their decryption key would be visible in
-the process list.
-
-Run croc with no argument and paste the link at the prompt, or use:
-
-  CROC_STORE_TOKEN='croc-store-v1....' croc
-
-`)
-			return nil
-		}
-		if mode == pakekey.ModePQ || crocOptions.PAKE == pakekey.ModePQ {
-			return errors.New("--pake pq is only supported for live transfers")
-		}
-		return receiveStored(c, crocOptions.SharedSecret)
-	}
-
 	// load options here
 	setDebugLevel(c)
 
@@ -1276,24 +1029,11 @@ Run croc with no argument and paste the link at the prompt, or use:
 			return fmt.Errorf("could not read receive code: %w", err)
 		}
 	}
-	if storeclient.IsStoredValue(crocOptions.SharedSecret) {
-		if mode == pakekey.ModePQ || crocOptions.PAKE == pakekey.ModePQ {
-			return errors.New("--pake pq is only supported for live transfers")
-		}
-		return receiveStored(c, crocOptions.SharedSecret)
-	}
 	if err = applyReceiveLink(c, &crocOptions); err != nil {
 		return err
 	}
-	if usesPublicRelay(c, crocOptions) {
-		publicDirectory, resolveErr := resolvePublicDirectory(c.Context)
-		if resolveErr != nil {
-			return resolveErr
-		}
-		if err = assignPublicRelayForCode(&crocOptions, publicDirectory.Addresses); err != nil {
-			return fmt.Errorf("could not select public relay: %w", err)
-		}
-		crocOptions.RelayCandidates = publicDirectory.Candidates(crocOptions.SharedSecret)
+	if err = requireRelay(crocOptions); err != nil {
+		return err
 	}
 	if c.String("out") != "" {
 		if err = os.Chdir(c.String("out")); err != nil {
@@ -1351,6 +1091,14 @@ func relay(c *cli.Context) (err error) {
 	if maxPendingHandshakesPerSource <= 0 {
 		return fmt.Errorf("--max-pending-handshakes-per-source must be positive")
 	}
+	retryAbove := c.Int("retry-above")
+	if retryAbove < 0 {
+		return fmt.Errorf("--retry-above must not be negative")
+	}
+	maxConnsPerSource := c.Int("max-conns-per-source")
+	if maxConnsPerSource < 0 {
+		return fmt.Errorf("--max-conns-per-source must not be negative")
+	}
 	firstMessageTimeout := c.Duration("first-message-timeout")
 	if firstMessageTimeout <= 0 {
 		return fmt.Errorf("--first-message-timeout must be positive")
@@ -1376,97 +1124,56 @@ func relay(c *cli.Context) (err error) {
 		debugString = "debug"
 	}
 	host := c.String("host")
-	var ports []string
-
-	if c.IsSet("ports") {
-		ports = parseRelayPorts(c.String("ports"))
-	} else {
-		portString := c.Int("port")
-		if portString == 0 {
-			portString = 9009
-		}
-		transfersString := c.Int("transfers")
-		if transfersString == 0 {
-			transfersString = 4
-		}
-		ports = make([]string, transfersString)
-		for i := range ports {
-			ports[i] = strconv.Itoa(portString + i)
-		}
-	}
-	if len(ports) < 2 {
-		return fmt.Errorf("relay requires at least two ports; specify --ports with two or more ports or set --transfers to 2+")
+	port := c.Int("port")
+	if port <= 0 || port > 65535 {
+		return fmt.Errorf("--port must be a UDP port number")
 	}
 
-	var roomPaired func()
-	var roomProtocol func(tcp.RoomProtocol)
-	var relayEvent func(string)
-	umamiURL := strings.TrimSpace(os.Getenv("UMAMI_URL"))
-	umamiWebsiteID := strings.TrimSpace(os.Getenv("UMAMI_WEBSITE_ID"))
-	umamiSrc := strings.TrimSpace(os.Getenv("UMAMI_SRC"))
-	siteURL := strings.TrimSpace(os.Getenv("SITE_URL"))
-	if umamiURL != "" && umamiWebsiteID != "" && siteURL != "" {
-		reporter, reporterErr := publicrelay.NewUmamiReporter(umamiURL, umamiWebsiteID, siteURL, Version)
-		if reporterErr != nil {
-			log.Warnf("relay analytics disabled: %v", reporterErr)
-		} else {
-			defer reporter.Close()
-			eventName := func(event string) string {
-				if umamiSrc != "" {
-					return event + "-" + umamiSrc
-				}
-				return event
-			}
-			roomPaired = func() {
-				reporter.Track(eventName("relay-session"))
-			}
-			roomProtocol = func(protocol tcp.RoomProtocol) {
-				if protocol == tcp.RoomProtocolSSH {
-					reporter.Track(eventName("ssh-rendezvous"))
-				}
-			}
-			relayEvent = func(event string) {
-				reporter.Track(eventName(event))
-			}
+	var cert tls.Certificate
+	switch {
+	case c.String("tls-cert") != "" || c.String("tls-key") != "":
+		if c.String("tls-cert") == "" || c.String("tls-key") == "" {
+			return errors.New("--tls-cert and --tls-key must be given together")
+		}
+		cert, err = quictransport.LoadServerCertificate(c.String("tls-cert"), c.String("tls-key"))
+		if err != nil {
+			return err
+		}
+	default:
+		var generated bool
+		cert, generated, err = quictransport.DefaultServerCertificate(host)
+		if err != nil {
+			return fmt.Errorf("generate relay certificate: %w", err)
+		}
+		if generated {
+			fmt.Fprintln(os.Stderr, "No --tls-cert given: generated a self-signed certificate for this run; its fingerprint changes every time the relay starts.")
 		}
 	}
+	fingerprint := quictransport.Fingerprint(cert.Certificate[0])
+	// Printed on stdout so that scripts can read it; clients pass it with
+	// --relay-cert-sha256 (trust mode 2).
+	fmt.Printf("croc-quic relay listening on udp port %d\ncertificate SHA-256: %s\n", port, fingerprint)
+	// The root flag (`croc --qlog DIR relay`), as for send and receive.
+	qlogDir := c.String("qlog")
+	if qlogDir != "" {
+		fmt.Fprintf(os.Stderr, "warning: writing qlog traces to %s (debugging only)\n", qlogDir)
+	}
 
-	tcpPorts := strings.Join(ports[1:], ",")
-	capabilitySet, capabilityErr := tcp.NewRelayCapabilitySet(min(len(ports)-1, 8))
+	capabilitySet, capabilityErr := tcp.NewRelayCapabilitySet(quictransport.MaxStreams)
 	if capabilityErr != nil {
 		return capabilityErr
 	}
-	for i, port := range ports {
-		if i == 0 {
-			continue
-		}
-		go func(portStr string) {
-			err := tcp.RunWithOptionsAsync(
-				host,
-				portStr,
-				determinePass(c),
-				tcp.WithLogLevel(debugString),
-				tcp.WithMaxRoomsOpen(maxRoomsOpen),
-				tcp.WithMaxPendingHandshakes(maxPendingHandshakes),
-				tcp.WithMaxPendingHandshakesPerSource(maxPendingHandshakesPerSource),
-				tcp.WithFirstMessageTimeout(firstMessageTimeout),
-				tcp.WithHandshakeTimeout(handshakeTimeout),
-				tcp.WithAdmissionLimits(sourceJoinLimit, roomJoinLimit, joinLimitWindow),
-				tcp.WithFastAdmission(capabilitySet),
-				tcp.WithRelayEventCallback(relayEvent),
-				tcp.WithCtx(c.Context),
-			)
-			if err != nil {
-				panic(err)
-			}
-		}(port)
-	}
 	return tcp.RunWithOptionsAsync(
 		host,
-		ports[0],
+		strconv.Itoa(port),
 		determinePass(c),
-		tcp.WithBanner(tcpPorts),
+		tcp.WithBanner("quic"),
 		tcp.WithLogLevel(debugString),
+		tcp.WithTLSCertificate(cert),
+		tcp.WithRequireRetry(c.Bool("retry")),
+		tcp.WithRetryAbove(retryAbove),
+		tcp.WithMaxConnectionsPerSource(maxConnsPerSource),
+		tcp.WithQlogDir(qlogDir),
 		tcp.WithMaxRoomsOpen(maxRoomsOpen),
 		tcp.WithMaxPendingHandshakes(maxPendingHandshakes),
 		tcp.WithMaxPendingHandshakesPerSource(maxPendingHandshakesPerSource),
@@ -1474,9 +1181,6 @@ func relay(c *cli.Context) (err error) {
 		tcp.WithHandshakeTimeout(handshakeTimeout),
 		tcp.WithAdmissionLimits(sourceJoinLimit, roomJoinLimit, joinLimitWindow),
 		tcp.WithFastAdmission(capabilitySet),
-		tcp.WithRelayEventCallback(relayEvent),
 		tcp.WithCtx(c.Context),
-		tcp.WithRoomPairedCallback(roomPaired),
-		tcp.WithRoomProtocolCallback(roomProtocol),
 	)
 }

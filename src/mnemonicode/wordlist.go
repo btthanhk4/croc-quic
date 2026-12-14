@@ -39,8 +39,6 @@ func init() {
 	}
 }
 
-const longestWord = 7
-
 var WordList = []string{
 	"academy", "acrobat", "active", "actor", "adam", "admiral",
 	"adrian", "africa", "agenda", "agent", "airline", "airport",

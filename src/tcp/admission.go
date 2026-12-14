@@ -59,6 +59,24 @@ func (l *admissionLimiter) allowWithReason(source, room string) (bool, string) {
 	return true, ""
 }
 
+// allowRoomWithReason applies only the per-room limit. It is used for data
+// streams admitted with a relay capability: their session's control stream
+// already passed the per-source limit, and counting each of up to 32 data
+// streams against it would throttle a single transfer.
+func (l *admissionLimiter) allowRoomWithReason(room string) (bool, string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	cutoff := now.Add(-l.window)
+	roomEvents := pruneAdmissions(l.rooms[room], cutoff)
+	if len(roomEvents) >= l.roomLimit {
+		l.rooms[room] = roomEvents
+		return false, "relay-room-limited"
+	}
+	l.rooms[room] = append(roomEvents, now)
+	return true, ""
+}
+
 func pruneAdmissions(events []time.Time, cutoff time.Time) []time.Time {
 	first := 0
 	for first < len(events) && !events[first].After(cutoff) {
@@ -81,6 +99,9 @@ func pruneAdmissionMap(entries map[string][]time.Time, cutoff time.Time) {
 func canonicalSource(address net.Addr) string {
 	if tcpAddress, ok := address.(*net.TCPAddr); ok {
 		return tcpAddress.AddrPort().Addr().Unmap().String()
+	}
+	if udpAddress, ok := address.(*net.UDPAddr); ok {
+		return udpAddress.AddrPort().Addr().Unmap().String()
 	}
 	host, _, err := net.SplitHostPort(address.String())
 	if err != nil {

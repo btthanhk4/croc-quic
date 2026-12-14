@@ -33,6 +33,7 @@ func main() {
 	// 	}
 	// }()
 
+	stopProfile := startCPUProfile(os.Getenv(cpuProfileEnv))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	errCh := make(chan error, 1)
@@ -57,6 +58,7 @@ func main() {
 		}
 	}
 	utils.RemoveMarkedFiles()
+	stopProfile()
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Println(err)
 		os.Exit(1)

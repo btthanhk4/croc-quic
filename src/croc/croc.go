@@ -31,11 +31,11 @@ import (
 	ignore "github.com/sabhiram/go-gitignore"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/pake/v3"
-	"github.com/schollz/peerdiscovery"
 	"github.com/schollz/progressbar/v3"
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/time/rate"
 
+	"github.com/schollz/croc/v11/src/benchtiming"
 	"github.com/schollz/croc/v11/src/bundle"
 	"github.com/schollz/croc/v11/src/codephrase"
 	"github.com/schollz/croc/v11/src/comm"
@@ -44,6 +44,7 @@ import (
 	"github.com/schollz/croc/v11/src/message"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/pakekey"
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/schollz/croc/v11/src/receivefs"
 	"github.com/schollz/croc/v11/src/redact"
 	"github.com/schollz/croc/v11/src/tailcattransport"
@@ -57,8 +58,6 @@ var (
 	handshakeRequest     = []byte("handshake")
 	errLocalProbeExpired = errors.New("local probe exceeded discovery budget")
 )
-
-const defaultAlternateSenderRouteTimeout = 10 * time.Second
 
 func encryptLocalProbePayload(key, plaintext []byte) ([]byte, error) {
 	if len(key) == 0 {
@@ -138,6 +137,31 @@ type Options struct {
 	ExtendedClipboard bool
 	NoUpdateCheck     bool
 	Transport         TransportMode `json:",omitempty"`
+
+	// Streams is the number of QUIC data streams a sender opens through the
+	// relay (1..quictransport.MaxStreams; 0 selects the default of 4). The
+	// receiver follows the sender's value, which the sender announces in its
+	// PAKE features.
+	Streams int `json:",omitempty"`
+	// ChunkSize is the size in bytes of the file chunks a sender reads,
+	// encrypts and frames (MinChunkSize..MaxChunkSize; 0 selects croc v11's
+	// 32 KiB). The receiver follows the sender's announced value. Experiment
+	// E6 varies it.
+	ChunkSize int `json:",omitempty"`
+	// ConnPerStream opens every stream on its own QUIC connection instead
+	// of sharing one connection per relay. It exists only for experiment E5
+	// (N connections x 1 stream) and is not a normal operating mode.
+	ConnPerStream bool `json:"-"`
+	// RelayCACert is a PEM CA bundle that replaces the system roots when the
+	// relay's TLS certificate is verified.
+	RelayCACert string `json:",omitempty"`
+	// RelayCertSHA256 pins the relay certificate: a comma-separated list of
+	// SHA-256 fingerprints, as printed by `croc relay`.
+	RelayCertSHA256 string `json:",omitempty"`
+	// QlogDir writes a qlog trace of each QUIC connection (debugging only).
+	QlogDir string `json:"-"`
+	// TLSKeyLogFile writes TLS secrets for Wireshark (debugging only).
+	TLSKeyLogFile string `json:"-"`
 
 	// OutDir is the folder a receive writes into; empty means the working
 	// directory. Receive opens it once and resolves every receive read and
@@ -296,10 +320,13 @@ type Client struct {
 	externalIPReady            chan struct{}
 	externalIPReadyOnce        sync.Once
 	transferStarted            atomic.Bool
-	// localRelayPort is the control port of the ephemeral local relay started by
-	// setupLocalRelay(). It is captured before any goroutines that might
-	// overwrite c.Options.RelayPorts are launched.
-	localRelayPort string
+	// quic owns this client's QUIC connection to the relay: every control and
+	// data stream of the transfer is opened on it.
+	quic *quictransport.Dialer
+	// peerDataStreams is the data stream count announced by the sender.
+	peerDataStreams int
+	// peerChunkSize is the chunk size announced by the sender.
+	peerChunkSize int
 
 	barMu              sync.RWMutex
 	bar                *progressbar.ProgressBar
@@ -340,8 +367,6 @@ type Client struct {
 	relayStandbyReady        bool
 	stagedRelayDelayOverride time.Duration
 	stagedSelectionOverride  time.Duration
-	senderRouteWaitOverride  time.Duration
-	localIPLookup            func() ([]string, error)
 	relayDataOpen            func(*transferAttemptState, []int, bool) error
 
 	// ctx.go for graceful shutdown
@@ -461,6 +486,9 @@ func newClient(ops Options, transport tailcatDataTransport) (c *Client, err erro
 	if err != nil {
 		return nil, err
 	}
+	if err = c.configureQUIC(); err != nil {
+		return nil, err
+	}
 	c.Options.Transport, _ = resolveTransportMode(c.Options.Transport, c.dataTransport().Available())
 	if !c.Options.IsSender && c.Options.Transport != TransportAuto {
 		return nil, errors.New("transport selection is sender-only")
@@ -468,11 +496,6 @@ func newClient(ops Options, transport tailcatDataTransport) (c *Client, err erro
 	Debug(c.Options.Debug)
 	if c.Options.Transport != TransportAuto && c.Options.OnlyLocal {
 		return nil, errors.New("--transport cannot be combined with --local unless it is auto")
-	}
-	if c.Options.Transport == TransportDERP {
-		if c.Options.ShowQrCode {
-			return nil, errors.New("--transport derp cannot be combined with --qrcode")
-		}
 	}
 
 	// redirect stderr to null if quiet mode is enabled
@@ -525,7 +548,7 @@ func newClient(ops Options, transport tailcatDataTransport) (c *Client, err erro
 	c.receiveMutex = &sync.Mutex{}
 	c.senderRouteReady = make(chan struct{})
 	c.externalIPReady = make(chan struct{})
-	c.stop = newStop(context.Background())
+	c.stop = newStop(quictransport.WithDialer(context.Background(), c.quic))
 	return
 }
 
@@ -555,6 +578,11 @@ func (e transferDisconnectError) Unwrap() error {
 type pakeHandshakeError struct {
 	err error
 }
+
+// errPasswordMismatch is what the user sees when the PAKE fails, usually
+// because the two sides typed different codes. croc-quic closes the QUIC
+// connection with code 2 (authentication failed) for it (quicCodeForError).
+var errPasswordMismatch = errors.New("password mismatch")
 
 type incompatiblePakeVersionError struct {
 	got int
@@ -596,6 +624,9 @@ type transferAttemptState struct {
 	control        *comm.Comm
 	once           sync.Once
 	tailcat        tailcatAttemptState
+	// failStreams, if set, runs before report closes the control stream, so
+	// that in croc-quic the close carries the error's code (D7), not a FIN.
+	failStreams func(error)
 }
 
 func (a *transferAttemptState) report(err error) {
@@ -611,6 +642,9 @@ func (a *transferAttemptState) report(err error) {
 		default:
 		}
 		if a.control != nil {
+			if a.failStreams != nil {
+				a.failStreams(err)
+			}
 			a.control.Close()
 		}
 	})
@@ -773,6 +807,9 @@ func (c *Client) canRetryTransfer(err error, attempt int) bool {
 	if ctxErr := c.ctxErr(); ctxErr != nil {
 		return false
 	}
+	if _, ended := peerEndedTransfer(err); ended {
+		return false
+	}
 	return isTransferDisconnectError(err)
 }
 
@@ -893,6 +930,9 @@ func (c *Client) transferWithReconnect(connectAttempt func(attempt int) error) e
 			return nil
 		}
 		log.Debugf("transfer attempt %d failed: %v", attempt, c.redactError(lastErr))
+		if code, ended := peerEndedTransfer(lastErr); ended {
+			return fmt.Errorf("the peer ended the transfer (%s): %w", code, lastErr)
+		}
 		if attempt >= maxReconnectAttempts && isTransferDisconnectError(lastErr) {
 			return fmt.Errorf("transfer disconnected after %d reconnect attempts: %w", maxReconnectAttempts, lastErr)
 		}
@@ -1536,106 +1576,6 @@ func (c *Client) currentFileUsesCompression() bool {
 		c.FilesToTransfer[c.FilesToTransferCurrentNum].IsCompressed
 }
 
-func (c *Client) broadcastOnLocalNetwork(useipv6 bool) {
-	var timeLimit time.Duration
-	// if we don't use an external relay, the broadcast messages need to be sent continuously
-	if c.Options.OnlyLocal {
-		timeLimit = -1 * time.Second
-	} else {
-		timeLimit = 30 * time.Second
-	}
-	// look for peers first
-	settings := peerdiscovery.Settings{
-		Limit:     -1,
-		Payload:   []byte("croc" + c.localRelayPort),
-		Delay:     20 * time.Millisecond,
-		TimeLimit: timeLimit,
-		StopChan:  c.stop.stopChan,
-	}
-	if useipv6 {
-		settings.IPVersion = peerdiscovery.IPv6
-	} else {
-		settings.MulticastAddress = c.Options.MulticastAddress
-	}
-
-	discoveries, err := peerdiscovery.Discover(settings)
-	log.Debugf("discoveries: %+v", discoveries)
-
-	if err != nil {
-		log.Debug(err)
-	}
-}
-
-func (c *Client) transferOverLocalRelay(errchan chan<- error) {
-	timer := time.NewTimer(500 * time.Millisecond)
-	select {
-	case <-timer.C:
-	case <-c.stop.ctx.Done():
-		timer.Stop()
-		errchan <- c.stop.ctx.Err()
-		return
-	}
-	log.Debug("establishing connection")
-	if !c.Options.OnlyLocal {
-		c.rememberReconnectRelayAddress(c.Options.RelayAddress)
-		c.rememberReconnectRelayAddress(c.Options.RelayAddress6)
-	}
-	localControlAddress := "127.0.0.1:" + c.localRelayPort
-	var banner string
-	conn, banner, _, _, err := tcp.ConnectToTCPServerControlContext(c.stop.ctx, localControlAddress, c.Options.RelayPassword, c.Options.RoomName)
-	log.Debugf("banner: %s", banner)
-	if err != nil {
-		err = fmt.Errorf("could not connect to 127.0.0.1:%s: %w", c.localRelayPort, err)
-		log.Debug(err)
-		if c.Options.OnlyLocal || c.stop.ctx.Err() != nil {
-			errchan <- err
-		}
-		// Otherwise this is not fatal because the external relay is still racing.
-		return
-	}
-	stopClose := context.AfterFunc(c.stop.ctx, conn.Close)
-	defer stopClose()
-	defer conn.Close()
-	log.Debugf("local connection established: %+v", conn)
-	for {
-		if err := c.ctxErr(); err != nil {
-			errchan <- err
-			return
-		}
-		data, receiveErr := conn.Receive()
-		if receiveErr != nil {
-			if ctxErr := c.stop.ctx.Err(); ctxErr != nil {
-				errchan <- ctxErr
-			} else if c.Options.OnlyLocal {
-				errchan <- receiveErr
-			}
-			return
-		}
-		if bytes.Equal(data, handshakeRequest) {
-			break
-		} else if bytes.Equal(data, []byte{1}) {
-			log.Trace("got ping")
-		} else {
-			log.Debugf("received unexpected handshake payload (%d bytes)", len(data))
-		}
-	}
-	c.setRelayControlRoute(localControlAddress, "", true)
-	c.setConnection(0, conn)
-	log.Debug("exchanged header message")
-	c.Options.RelayPorts = strings.Split(banner, ",")
-	if c.Options.NoMultiplexing {
-		log.Debug("no multiplexing")
-		c.Options.RelayPorts = []string{c.Options.RelayPorts[0]}
-	}
-	c.markSenderRouteReady()
-	errchan <- c.transferWithReconnect(func(attempt int) error {
-		if attempt == 0 {
-			return nil
-		}
-		return c.senderReconnectRelayAttempt(attempt)
-	})
-}
-
 func (c *Client) senderWaitForHandshake(conn *comm.Comm) error {
 	var kB []byte
 	for {
@@ -1670,15 +1610,8 @@ func (c *Client) senderWaitForHandshake(conn *comm.Comm) error {
 				return errors.New("local IP request arrived before PAKE authentication")
 			}
 			log.Tracef("got ipRequest")
+			// croc-quic runs no local relay, so it offers no local endpoint.
 			var ips []string
-			if !c.Options.DisableLocal {
-				var err error
-				ips, err = c.lookupLocalIPs()
-				if err != nil {
-					log.Tracef("error getting local ips: %v", err)
-				}
-				ips = append([]string{c.localRelayPort}, ips...)
-			}
 			log.Tracef("sending %d encrypted local endpoint candidates", len(ips))
 			bips, err := json.Marshal(ips)
 			if err != nil {
@@ -1789,49 +1722,6 @@ func receiveControlFrameWithBudget(conn *comm.Comm, responseBudget time.Duration
 	}
 }
 
-func isFatalSenderRouteError(err error) bool {
-	if err == nil {
-		return false
-	}
-	errString := err.Error()
-	return strings.Contains(errString, "refusing files") ||
-		strings.Contains(errString, "bad password") ||
-		strings.Contains(errString, "message authentication failed")
-}
-
-func (c *Client) waitForAlternateSenderRoute(errchan <-chan error, originalErr error) error {
-	wait := c.senderRouteWaitOverride
-	if wait <= 0 {
-		wait = defaultAlternateSenderRouteTimeout
-	}
-	timeout := time.NewTimer(wait)
-	defer timeout.Stop()
-
-	select {
-	case <-c.senderRouteReady:
-		select {
-		case err := <-errchan:
-			return err
-		case <-c.stop.ctx.Done():
-			return c.stop.ctx.Err()
-		}
-	case err := <-errchan:
-		return err
-	case <-timeout.C:
-		log.Debug("timed out waiting for alternate sender route")
-		return originalErr
-	case <-c.stop.ctx.Done():
-		return c.stop.ctx.Err()
-	}
-}
-
-func (c *Client) lookupLocalIPs() ([]string, error) {
-	if c.localIPLookup != nil {
-		return c.localIPLookup()
-	}
-	return utils.GetLocalIPs()
-}
-
 func (c *Client) reconnectRelayAttempt(handshake func(*comm.Comm) error) error {
 	room := c.nextReconnectRoom
 	if room == "" {
@@ -1867,10 +1757,7 @@ func (c *Client) reconnectRelayAttempt(handshake func(*comm.Comm) error) error {
 		c.setRelayControlRoute(address, capability, c.relayControlRouteIsPeerToPeer(address))
 		c.setConnection(0, conn)
 		c.Options.RoomName = room
-		c.Options.RelayPorts = strings.Split(banner, ",")
-		if c.Options.NoMultiplexing && c.Options.IsSender {
-			c.Options.RelayPorts = []string{c.Options.RelayPorts[0]}
-		}
+		log.Debugf("reconnected through relay %s (banner %q)", address, banner)
 		c.ExternalIP = ipaddr
 		return nil
 	}
@@ -1898,6 +1785,7 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 	defer func() { err = c.redactError(err) }()
 	go c.stop.done()
 	defer c.stop.Cancel()
+	defer func() { c.closeQUIC(err) }()
 	defer c.closeTailcatBundle()
 	var skipped int
 	warningContext := c.symlinkWarningContext(c.clientContext())
@@ -1931,20 +1819,18 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 	if c.Options.RelayPassword != models.DEFAULT_PASSPHRASE {
 		flags.WriteString("--pass " + shellQuote(c.Options.RelayPassword) + " ")
 	}
+	if c.Options.RelayCertSHA256 != "" {
+		flags.WriteString("--relay-cert-sha256 " + shellQuote(c.Options.RelayCertSHA256) + " ")
+	}
+	if c.Options.RelayCACert != "" {
+		flags.WriteString("--ca-cert " + shellQuote(c.Options.RelayCACert) + " ")
+	}
 	if c.Options.PAKE == pakekey.ModePQ {
 		flags.WriteString("--pake pq ")
 	}
+	// No browser link: the croc web client speaks WebSocket over TCP and
+	// cannot join a croc-quic transfer.
 	webURL := ""
-	if c.Options.Transport != TransportDERP {
-		relayHint := c.Options.RelayAddress
-		if c.Options.PublicRelay {
-			relayHint = ""
-		}
-		webURL = webReceiveURL(c.Options.WebOrigin, c.Options.SharedSecret, relayHint)
-		if c.Options.PAKE == pakekey.ModePQ {
-			webURL += "&pake=pq"
-		}
-	}
 	clipboardNotice := ""
 	if !c.Options.DisableClipboard {
 		clipboardText := formatClipboardText(c.Options.SharedSecret, flags.String(), c.Options.ExtendedClipboard)
@@ -1970,25 +1856,14 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 	// connect to the relay for messaging
 	errchan := make(chan error, 1)
 
-	if !c.Options.DisableLocal {
-		// add two things to the error channel
-		errchan = make(chan error, 2)
-		if err := c.setupLocalRelay(); err != nil {
-			return fmt.Errorf("start local relay: %w", err)
-		}
-		// broadcast on ipv4
-		go c.broadcastOnLocalNetwork(false)
-		// broadcast on ipv6
-		go c.broadcastOnLocalNetwork(true)
-		go c.transferOverLocalRelay(errchan)
-	}
-
-	if !c.Options.OnlyLocal {
+	{
 		go func() {
 			defer c.markExternalIPReady()
 			route, routeErr := c.connectRelayControl(c.Options.RelayAddress6, c.Options.RelayAddress)
 			if routeErr != nil {
-				routeErr = fmt.Errorf("%w: could not connect to %s: %v", ErrRelayConnection, c.Options.RelayAddress, routeErr)
+				// Both are wrapped, so that callers and quicCodeForError can
+				// still tell the cause (for example tcp.ErrAdmissionLimited).
+				routeErr = fmt.Errorf("%w: could not connect to %s: %w", ErrRelayConnection, c.Options.RelayAddress, routeErr)
 				log.Debug(routeErr)
 				errchan <- routeErr
 				return
@@ -2009,11 +1884,6 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 
 			c.setRelayControlRoute(route.address, route.capability, false)
 			c.setConnection(0, route.connection)
-			c.Options.RelayPorts = strings.Split(route.banner, ",")
-			if c.Options.NoMultiplexing {
-				log.Debug("no multiplexing")
-				c.Options.RelayPorts = []string{c.Options.RelayPorts[0]}
-			}
 			log.Debug("exchanged header message")
 			c.markSenderRouteReady()
 			errchan <- c.transferWithReconnect(func(attempt int) error {
@@ -2023,8 +1893,6 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 				return c.senderReconnectRelayAttempt(attempt)
 			})
 		}()
-	} else {
-		c.markExternalIPReady()
 	}
 
 	select {
@@ -2042,13 +1910,6 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 		if strings.Contains(err.Error(), "could not secure channel") {
 			return err
 		}
-	}
-	if !c.Options.DisableLocal {
-		if isFatalSenderRouteError(err) {
-			return err
-		}
-		log.Debugf("waiting for alternate sender route after: %v", c.redactError(err))
-		err = c.waitForAlternateSenderRoute(errchan, err)
 	}
 	return err
 }
@@ -2078,219 +1939,40 @@ func webReceiveURL(origin, code string, relay ...string) string {
 	return link
 }
 
-type peerDiscoveryResult struct {
-	discoveries []peerdiscovery.Discovered
-	err         error
-}
-
-var (
-	receivePeerDiscoveryTimeout   = 500 * time.Millisecond
-	receivePeerDiscoveryTimeLimit = 200 * time.Millisecond
-	peerDiscover                  = peerdiscovery.Discover
-)
-
-func (c *Client) discoverReceivePeers() (discoveries []peerdiscovery.Discovered) {
-	c.setReceiveStatus(receiveStatusLookingForSender)
-	resultChan := make(chan peerDiscoveryResult, 2)
-	stopDiscovery := make(chan struct{})
-	var closeOnce sync.Once
-	closeDiscovery := func() {
-		closeOnce.Do(func() {
-			close(stopDiscovery)
-		})
-	}
-	defer closeDiscovery()
-	go func() {
-		select {
-		case <-c.stop.stopChan:
-			closeDiscovery()
-		case <-stopDiscovery:
-		}
-	}()
-
-	startDiscovery := func(settings peerdiscovery.Settings) {
-		settings.StopChan = stopDiscovery
-		discover := peerDiscover
-		go func() {
-			found, err := discover(settings)
-			resultChan <- peerDiscoveryResult{
-				discoveries: found,
-				err:         err,
-			}
-		}()
-	}
-
-	startDiscovery(peerdiscovery.Settings{
-		Limit:            1,
-		Payload:          []byte("ok"),
-		Delay:            20 * time.Millisecond,
-		TimeLimit:        receivePeerDiscoveryTimeLimit,
-		MulticastAddress: c.Options.MulticastAddress,
-	})
-	startDiscovery(peerdiscovery.Settings{
-		Limit:     1,
-		Payload:   []byte("ok"),
-		Delay:     20 * time.Millisecond,
-		TimeLimit: receivePeerDiscoveryTimeLimit,
-		IPVersion: peerdiscovery.IPv6,
-	})
-
-	timer := time.NewTimer(receivePeerDiscoveryTimeout)
-	defer timer.Stop()
-	for remaining := 2; remaining > 0; remaining-- {
-		select {
-		case result := <-resultChan:
-			if result.err != nil {
-				log.Debugf("peer discovery failed: %v", result.err)
-				continue
-			}
-			discoveries = append(discoveries, result.discoveries...)
-		case <-timer.C:
-			log.Debug("peer discovery timed out")
-			return
-		case <-c.stop.stopChan:
-			return
-		}
-	}
-	return
-}
-
 // Receive will receive a file
 func (c *Client) Receive() (err error) {
 	defer func() { err = c.redactError(err) }()
 	go c.stop.done()
 	defer c.stop.Cancel()
+	defer func() { c.closeQUIC(err) }()
 	defer c.closeTailcatBundle()
 	defer c.clearReceiveStatus()
 	if _, err = c.receiveFilesystem(); err != nil {
 		return err
 	}
 	defer c.closeReceiveFilesystem()
-	// recipient will look for peers first
-	// and continue if it doesn't find any within 100 ms
-	usingLocal := false
-	isIPset := false
-
-	if c.Options.OnlyLocal || c.Options.IP != "" {
-		c.Options.RelayAddress = ""
-		c.Options.RelayAddress6 = ""
-	}
-
-	if c.Options.IP != "" {
-		// check ip version
-		if strings.Count(c.Options.IP, ":") >= 2 {
-			log.Debug("assume ipv6")
-			c.Options.RelayAddress6 = c.Options.IP
-		}
-		if strings.Contains(c.Options.IP, ".") {
-			log.Debug("assume ipv4")
-			c.Options.RelayAddress = c.Options.IP
-		}
-		isIPset = true
-	}
-
 	c.setReceiveStatus(receiveStatusConnecting)
-	var route relayControlResult
-	if !c.Options.DisableLocal && !isIPset {
-		log.Debug("racing peer discovery with the public relay")
-		route, usingLocal, err = c.connectReceiverRelayControl(c.Options.RelayAddress6, c.Options.RelayAddress)
-	} else {
-		route, err = c.connectReceiverPublicRelayControl(c.stop.ctx, c.Options.RelayAddress6, c.Options.RelayAddress)
-	}
+	route, err := c.connectReceiverPublicRelayControl(c.stop.ctx, c.Options.RelayAddress6, c.Options.RelayAddress)
 	if err != nil {
 		err = fmt.Errorf("could not connect to %s: %w", c.Options.RelayAddress, err)
 		log.Debug(err)
 		return
 	}
 	c.ExternalIP = route.externalIP
-	if usingLocal {
-		c.ExternalIPConnected = route.address
-	}
 	stopClose := context.AfterFunc(c.stop.ctx, route.connection.Close)
 	defer stopClose()
 	defer route.connection.Close()
 	c.setConnection(0, route.connection)
-	c.setRelayControlRoute(route.address, route.capability, usingLocal || isIPset)
+	c.setRelayControlRoute(route.address, route.capability, false)
 	log.Debugf("receiver connection established: %+v", c.connection(0))
 	log.Debugf("banner: %s", route.banner)
-	banner := route.banner
-
-	if c.Options.TestFlag {
-		log.Debugf("TEST FLAG ENABLED, TESTING LOCAL IPS")
-	}
-	if c.Options.TestFlag || (!usingLocal && !c.Options.DisableLocal && !isIPset) {
-		// ask the sender for their local ips and port
-		// and try to connect to them
-		var ips []string
-		if route.probeAuthenticated {
-			ips = route.localIPs
-		} else {
-			ips, err = c.requestLocalIPs(c.connection(0), receiveControlFrame)
-		}
-		if err != nil {
-			if !errors.Is(err, errLocalProbeExpired) {
-				return fmt.Errorf("local discovery failed: %w", err)
-			}
-			log.Debug("local discovery exceeded its budget; using relay")
-		}
-
-		if len(ips) > 1 {
-			port := ips[0]
-			ips = ips[1:]
-			for _, ip := range ips {
-				ipv4Addr, ipv4Net, errNet := net.ParseCIDR(fmt.Sprintf("%s/24", ip))
-				log.Debugf("ipv4Add4: %+v, ipv4Net: %+v, err: %+v", ipv4Addr, ipv4Net, errNet)
-
-				// For peer-to-peer connectivity within a LAN, the sender and receiver don't need to be on the same subnet.
-				// Even with NAT routers in their respective local networks,
-				// a receiver behind NAT can establish direct access to the sender without requiring internet connectivity.
-				// Conversely, the local networks on the sender and receiver may overlap but not be connected.
-				// This often occurs with 192.168.0.0/30 and 192.168.1.0/30 subnets.
-
-				// localIps, _ := utils.GetLocalIPs()
-				// haveLocalIP := false
-				// for _, localIP := range localIps {
-				// 	localIPparsed := net.ParseIP(localIP)
-				// 	log.Debugf("localIP: %+v, localIPparsed: %+v", localIP, localIPparsed)
-				// 	if ipv4Net.Contains(localIPparsed) {
-				// 		haveLocalIP = true
-				// 		log.Debugf("ip: %+v is a local IP", ip)
-				// 		break
-				// 	}
-				// }
-				// if !haveLocalIP {
-				// 	log.Debugf("%s is not a local IP, skipping", ip)
-				// 	continue
-				// }
-
-				serverTry := net.JoinHostPort(ip, port)
-				conn, banner2, externalIP, _, errConn := tcp.ConnectToTCPServerControlContext(c.stop.ctx, serverTry, c.Options.RelayPassword, c.Options.RoomName, 500*time.Millisecond)
-				if errConn != nil {
-					log.Debug(c.redactError(errConn))
-					log.Debug("could not connect to " + serverTry)
-					continue
-				}
-				log.Debugf("local connection established to %s", serverTry)
-				log.Debugf("banner: %s", banner2)
-				// reset to the local port
-				banner = banner2
-				c.setRelayControlRoute(serverTry, "", true)
-				c.ExternalIPConnected = peerIP(serverTry)
-				c.ExternalIP = externalIP
-				c.connection(0).Close()
-				c.setConnection(0, conn)
-				break
-			}
-		}
-	}
 
 	if err = c.connection(0).Send(handshakeRequest); err != nil {
 		log.Errorf("handshake send error: %v", err)
 	}
-	// The sender alone decides how many data connections carry chunks, and it
-	// starts a worker on every one it opens. A receiver that joins fewer rooms
-	// leaves the chunks sent into the others undelivered, so it joins them all.
-	c.Options.RelayPorts = strings.Split(banner, ",")
+	// The sender alone decides how many data streams carry chunks (its
+	// --streams value, announced in its PAKE features), and the receiver
+	// opens the same number, see dataStreamCount.
 	log.Debug("exchanged header message")
 	c.setReceiveStatus(receiveStatusWaitingForSender)
 	err = c.transferWithReconnect(func(attempt int) error {
@@ -2329,11 +2011,25 @@ func (c *Client) transfer() (err error) {
 		tailcat:        tailcatAttemptState{setupDone: make(chan struct{})},
 		bundleReceived: make(chan *bundleReceiveUnit, 1),
 		sasDecisions:   make(chan sasDecision, 1),
+		failStreams: func(err error) {
+			// A lost data stream keeps the FIN: the peer may be gone, or
+			// the transfer may have just finished. Any other worker error
+			// (a chunk that fails its AEAD check, AC-7) ends the attempt.
+			if c.quic != nil && !isTransferDisconnectError(err) {
+				c.quic.FailWith(quicCodeForError(err))
+			}
+		},
 	}
 	defer attempt.sas.close()
 	attempt.bundles.attempt = attempt
 	c.bundles.active = &attempt.bundles
 	defer func() {
+		// finishTransferAttempt closes this attempt's streams: with err's
+		// code after a failure (D7), with FIN after a success.
+		c.setStreamCloseCode(err)
+		if c.quic != nil {
+			defer c.quic.ClearFailure()
+		}
 		cleanupErr := c.finishTransferAttempt(attempt)
 		if cleanupErr != nil {
 			err = errors.Join(err, cleanupErr)
@@ -2398,7 +2094,14 @@ func (c *Client) transfer() (err error) {
 			}
 		}
 	}()
-	defer func() { close(readerStop); attempt.control.Close(); <-readerDone }()
+	defer func() {
+		close(readerStop)
+		// This runs before the cleanup registered above, and the control
+		// stream must carry the reason too (D7).
+		c.setStreamCloseCode(err)
+		attempt.control.Close()
+		<-readerDone
+	}()
 	// The control owner serializes both peer messages and bundle worker results.
 controlLoop:
 	for {
@@ -2526,7 +2229,7 @@ controlLoop:
 	}
 	if err != nil && strings.Contains(err.Error(), "pake not successful") {
 		log.Debugf("pake error: %s", err.Error())
-		err = fmt.Errorf("password mismatch")
+		err = errPasswordMismatch
 	}
 	if err != nil && strings.Contains(err.Error(), "unexpected end of JSON input") {
 		log.Debugf("error: %s", err.Error())
@@ -3000,8 +2703,9 @@ func (c *Client) processMessagePakeConfirm(m message.Message, attempt *transferA
 }
 
 func (c *Client) activateRelayDataChannels(attempt *transferAttemptState) (err error) {
-	limit := min(len(c.Options.RelayPorts), 8)
-	indices := make([]int, limit)
+	count := c.dataStreamCount()
+	log.Debugf("opening %d QUIC data streams", count)
+	indices := make([]int, count)
 	for i := range indices {
 		indices[i] = i
 	}
@@ -3020,24 +2724,25 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 		relayControlAddress = c.Options.RelayAddress
 	}
 	relayControlAddress = normalizeRelayAddress(relayControlAddress)
-	relayHost, _, err := net.SplitHostPort(relayControlAddress)
-	if err != nil {
+	if _, _, err = net.SplitHostPort(relayControlAddress); err != nil {
 		return fmt.Errorf("bad relay address %s: %w", relayControlAddress, err)
 	}
 
 	errc := make(chan error, len(indices))
 	wg.Add(len(indices))
 	for _, index := range indices {
-		if index < 0 || index >= len(c.Options.RelayPorts) || index >= 8 {
+		if index < 0 || index >= quictransport.MaxStreams {
 			wg.Done()
 			errc <- fmt.Errorf("invalid relay data index %d", index)
 			continue
 		}
-		log.Debugf("port: [%s]", c.Options.RelayPorts[index])
 		go func(j int) {
 			defer wg.Done()
-			server := net.JoinHostPort(relayHost, c.Options.RelayPorts[j])
-			log.Debugf("connecting to %s", server)
+			// Every data stream goes to the relay's single UDP port, on the
+			// client's existing QUIC connection; room "<room>-<j>" pairs it
+			// with the peer's stream j.
+			server := relayControlAddress
+			log.Debugf("opening data stream %d to %s", j, server)
 			dataConn, _, _, fast, connErr := tcp.ConnectToTCPServerWithCapabilityContext(
 				c.stop.ctx,
 				server,
@@ -3060,9 +2765,9 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 			if !installed {
 				return
 			}
-			log.Debugf("connected to %s", server)
+			log.Debugf("data stream %d ready", j)
 			if fast {
-				log.Debugf("used fast relay admission on data port %d", j)
+				log.Debugf("used fast relay admission on data stream %d", j)
 			}
 			if startReceive && !c.Options.IsSender {
 				c.startReceiveData(j, dataConn, attempt)
@@ -3075,7 +2780,7 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 	close(errc)
 	for connectErr := range errc {
 		if connectErr != nil {
-			return fmt.Errorf("%w: could not connect transfer ports: %v", ErrRelayConnection, connectErr)
+			return fmt.Errorf("%w: could not open transfer streams: %v", ErrRelayConnection, connectErr)
 		}
 	}
 	return nil
@@ -3147,6 +2852,8 @@ func (c *Client) processExternalIP(m message.Message) (done bool, err error) {
 }
 
 func (c *Client) processMessage(payload []byte, attempt *transferAttemptState) (done bool, err error) {
+	// T2: the first message from the peer shows that the relay paired us.
+	benchtiming.Mark("peer-first-message")
 	m, err := message.Decode(c.Key, payload)
 	if err != nil {
 		err = fmt.Errorf("problem with decoding: %w", err)
@@ -3253,7 +2960,7 @@ func (c *Client) processMessage(payload []byte, attempt *transferAttemptState) (
 		c.CurrentFileChunkCount = utils.ChunkRangesCount(
 			c.CurrentFileChunkRanges,
 			c.FilesToTransfer[c.FilesToTransferCurrentNum].Size,
-			models.TCP_BUFFER_SIZE/2,
+			int64(c.chunkSize()),
 		)
 		log.Debugf("current file has %d requested chunks", c.CurrentFileChunkCount)
 		c.updateLifecycle(func(state *transferLifecycle) { state.RecipientRequested = true })
@@ -3405,7 +3112,7 @@ func (c *Client) recipientInitializeFile() (err error) {
 			c.CurrentFileChunkRanges = utils.MissingChunksFile(
 				c.CurrentFile,
 				c.FilesToTransfer[c.FilesToTransferCurrentNum].Size,
-				models.TCP_BUFFER_SIZE/2,
+				c.chunkSize(),
 			)
 		}
 	} else {
@@ -3435,6 +3142,9 @@ func (c *Client) recipientInitializeFile() (err error) {
 
 func (c *Client) recipientGetFileReady(finished bool) (err error) {
 	if finished {
+		// Every requested file is complete and its hash checked.
+		benchtiming.Mark("transfer-verified")
+		benchtiming.Flush()
 		// TODO: do the last finishing stuff
 		log.Debug("finished")
 		err = message.Send(c.connection(0), c.Key, message.Message{
@@ -3476,7 +3186,7 @@ func (c *Client) recipientGetFileReady(finished bool) (err error) {
 	c.CurrentFileChunkCount = utils.ChunkRangesCount(
 		c.CurrentFileChunkRanges,
 		c.FilesToTransfer[c.FilesToTransferCurrentNum].Size,
-		models.TCP_BUFFER_SIZE/2,
+		int64(c.chunkSize()),
 	)
 
 	if !finished {
@@ -3600,13 +3310,13 @@ func (c *Client) askReceiveOverwrite(ctx context.Context, root *receivefs.Root, 
 	if resumable {
 		var missingRanges []int64 // nil counts every chunk as missing, as for a file that cannot be opened
 		if existing, err := root.Open(path.Join(fileInfo.FolderRemote, fileInfo.Name)); err == nil {
-			missingRanges = utils.MissingChunksFile(existing, fileInfo.Size, models.TCP_BUFFER_SIZE/2)
+			missingRanges = utils.MissingChunksFile(existing, fileInfo.Size, c.chunkSize())
 			existing.Close()
 		}
 		missingBytes := utils.ChunkRangesBytes(
 			missingRanges,
 			fileInfo.Size,
-			models.TCP_BUFFER_SIZE/2,
+			int64(c.chunkSize()),
 		)
 		percentDone := 100 - float64(missingBytes)/float64(fileInfo.Size)*100
 		if percentDone < 99 {
@@ -3769,7 +3479,7 @@ func (c *Client) setBar() {
 	byteToDo := utils.ChunkRangesBytes(
 		c.CurrentFileChunkRanges,
 		c.FilesToTransfer[c.FilesToTransferCurrentNum].Size,
-		models.TCP_BUFFER_SIZE/2,
+		int64(c.chunkSize()),
 	)
 	if byteToDo > 0 {
 		bytesDone := c.FilesToTransfer[c.FilesToTransferCurrentNum].Size - byteToDo
@@ -3837,15 +3547,16 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
 			}
 			continue
 		}
+		maxChunkFrame := int64(c.chunkSize()) + 8
 		if c.currentFileUsesCompression() {
-			data, err = compress.DecompressTo(decompressedBuffer, data, maxDecompressedChunkSize)
+			data, err = compress.DecompressTo(decompressedBuffer, data, maxChunkFrame)
 			if err != nil {
 				attempt.report(fmt.Errorf("decompress data chunk: %w", err))
 				return
 			}
 			decompressedBuffer = data
 		}
-		if len(data) < 9 || len(data) > maxDecompressedChunkSize {
+		if len(data) < 9 || int64(len(data)) > maxChunkFrame {
 			attempt.report(fmt.Errorf("invalid data chunk size: %d", len(data)))
 			return
 		}
@@ -3907,9 +3618,12 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
 			c.CurrentFileIsClosed = true
 		}
 		c.receiveMutex.Unlock()
+		// H4 of the benchmark: the time between consecutive chunk completions.
+		benchtiming.Record("chunk-done")
 
 		c.addProgress(int64(len(data[8:])))
 		if finished {
+			benchtiming.MarkEach("last-byte-written")
 			log.Debug("finished receiving!")
 			if err = receiveFile.Close(); err != nil {
 				log.Debugf("error closing %s: %v", receiveFile.Name(), err)
@@ -3982,8 +3696,7 @@ func (c *Client) sendData(i int, dataConn *comm.Comm, fread *os.File, queue *req
 		log.Debugf("finished with %d", i)
 	}()
 
-	chunkSize := int64(models.TCP_BUFFER_SIZE / 2)
-	payload := make([]byte, 8+chunkSize)
+	payload := make([]byte, 8+queue.chunkSize())
 	var encryptedBuffer []byte
 	var compressedBuffer []byte
 	for {
@@ -4042,6 +3755,8 @@ func (c *Client) sendData(i int, dataConn *comm.Comm, fread *os.File, queue *req
 				return
 			}
 			encryptedBuffer = dataToSend
+			// T4 of the benchmark: the first data byte leaves the sender.
+			benchtiming.Mark("first-data-send")
 			if err = dataConn.Send(dataToSend); err != nil {
 				if c.ctxErr() == nil {
 					attempt.report(transferDisconnectError{err: err})

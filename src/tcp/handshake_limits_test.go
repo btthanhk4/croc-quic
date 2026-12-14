@@ -156,8 +156,10 @@ func TestPendingHandshakeOversizedFramesReleaseCapacity(t *testing.T) {
 			}
 			s, address, stop := startConfiguredTestServer(t, opts...)
 			defer stop()
-			client, err := comm.NewConnection(address)
+			raw, err := dialTestStream(t, address, time.Second)
 			require.NoError(t, err)
+			// Every stage starts with a "croc" frame header.
+			client := comm.New(primeStream(t, raw, []byte("c")))
 			defer client.Close()
 			waitForPendingHandshakes(t, s, 1)
 			sendOversizedHandshakeHeader(t, client, tc.stage, tc.size, tc.password)

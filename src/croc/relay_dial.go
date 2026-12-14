@@ -1,23 +1,18 @@
 package croc
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"slices"
 	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
-	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/tcp"
-	"github.com/schollz/peerdiscovery"
 )
 
 const (
 	relayHappyEyeballsDelay = 50 * time.Millisecond
-	relayDiscoveryStagger   = 75 * time.Millisecond
 )
 
 type rawRelayDialResult struct {
@@ -38,7 +33,7 @@ type relayControlResult struct {
 
 // Compatibility lookups are sequential: different public hostnames can point
 // to the same relay, and simultaneous room joins could pair two receivers with
-// one another. A TCP/relay handshake alone never selects a candidate.
+// one another. A QUIC/relay handshake alone never selects a candidate.
 func (c *Client) connectReceiverPublicRelayControl(ctx context.Context, addresses ...string) (relayControlResult, error) {
 	if len(c.Options.RelayCandidates) == 0 || c.Options.IP != "" || c.Options.OnlyLocal {
 		return c.connectRelayControlContext(ctx, addresses...)
@@ -72,12 +67,9 @@ func (c *Client) connectReceiverPublicRelayControl(ctx context.Context, addresse
 	return relayControlResult{}, fmt.Errorf("could not authenticate a sender on the known relays: %w", errors.Join(failures...))
 }
 
-type receiverRelayAttempt struct {
-	result relayControlResult
-	local  bool
-	err    error
-}
-
+// raceRelayTCP opens a control stream to the first relay address (IPv6 and
+// IPv4 candidates, staggered) that answers over QUIC. The name is kept from
+// croc v11; there is no TCP dial.
 func raceRelayTCP(ctx context.Context, addresses []string, timeout, stagger time.Duration) (*comm.Comm, string, error) {
 	return raceRelayTCPWithDialer(ctx, addresses, timeout, stagger, func(ctx context.Context, address string, timeout time.Duration) (*comm.Comm, error) {
 		return comm.NewConnectionContext(ctx, address, timeout)
@@ -178,124 +170,4 @@ func (c *Client) connectRelayControlContext(ctx context.Context, addresses ...st
 		externalIP: externalIP,
 		capability: capability,
 	}, nil
-}
-
-func discoveredRelayAddresses(discoveries []peerdiscovery.Discovered) []string {
-	var addresses []string
-	for _, discovery := range discoveries {
-		if !bytes.HasPrefix(discovery.Payload, []byte("croc")) {
-			continue
-		}
-		port := string(bytes.TrimPrefix(discovery.Payload, []byte("croc")))
-		if port == "" {
-			port = models.DEFAULT_PORT
-		}
-		addresses = append(addresses, net.JoinHostPort(discovery.Address, port))
-	}
-	return addresses
-}
-
-// connectReceiverRelayControl overlaps LAN discovery with the public relay
-// dial. Only the winning raw address joins a room within each route attempt,
-// and every losing authenticated connection is closed.
-func (c *Client) connectReceiverRelayControl(publicAddresses ...string) (relayControlResult, bool, error) {
-	routeCtx, cancel := context.WithCancel(c.stop.ctx)
-	defer cancel()
-	attempts := make(chan receiverRelayAttempt)
-	discoveryResults := make(chan []peerdiscovery.Discovered, 1)
-
-	go func() {
-		discoveries := c.discoverReceivePeers()
-		select {
-		case discoveryResults <- discoveries:
-		case <-routeCtx.Done():
-		}
-	}()
-
-	publicPending := false
-	for _, address := range publicAddresses {
-		if normalizeRelayAddress(address) != "" {
-			publicPending = true
-			break
-		}
-	}
-	if publicPending {
-		go func() {
-			timer := time.NewTimer(relayDiscoveryStagger)
-			defer timer.Stop()
-			select {
-			case <-timer.C:
-			case <-routeCtx.Done():
-				return
-			}
-			result, err := c.connectReceiverPublicRelayControl(routeCtx, publicAddresses...)
-			attempt := receiverRelayAttempt{result: result, err: err}
-			select {
-			case attempts <- attempt:
-			case <-routeCtx.Done():
-				if result.connection != nil {
-					result.connection.Close()
-				}
-			}
-		}()
-	}
-
-	discoveryPending := true
-	localPending := false
-	var failures []error
-	for discoveryPending || publicPending || localPending {
-		select {
-		case results := <-discoveryResults:
-			discoveryPending = false
-			addresses := discoveredRelayAddresses(results)
-			if len(addresses) == 0 {
-				continue
-			}
-			localPending = true
-			go func() {
-				result, err := c.connectRelayControlContext(routeCtx, addresses...)
-				attempt := receiverRelayAttempt{result: result, local: true, err: err}
-				select {
-				case attempts <- attempt:
-				case <-routeCtx.Done():
-					if result.connection != nil {
-						result.connection.Close()
-					}
-				}
-			}()
-		case attempt := <-attempts:
-			if attempt.local {
-				localPending = false
-			} else {
-				publicPending = false
-			}
-			if attempt.err != nil {
-				failures = append(failures, attempt.err)
-				continue
-			}
-			if !attempt.local && localPending {
-				select {
-				case localAttempt := <-attempts:
-					if localAttempt.local {
-						localPending = false
-						if localAttempt.err == nil {
-							attempt.result.connection.Close()
-							return localAttempt.result, true, nil
-						}
-						failures = append(failures, localAttempt.err)
-					} else if localAttempt.result.connection != nil {
-						localAttempt.result.connection.Close()
-					}
-				default:
-				}
-			}
-			return attempt.result, attempt.local, nil
-		case <-routeCtx.Done():
-			return relayControlResult{}, false, routeCtx.Err()
-		}
-	}
-	if len(failures) == 0 {
-		failures = append(failures, errors.New("found no relay addresses"))
-	}
-	return relayControlResult{}, false, errors.Join(failures...)
 }

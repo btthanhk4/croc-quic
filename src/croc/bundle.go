@@ -579,7 +579,7 @@ func (c *Client) processBundleMessage(m message.Message, attempt *transferAttemp
 				return err
 			}
 			c.startSendProgress()
-			c.startSenderUnit(attempt, s.spool, s.size, s.offer.Compressed, nil, c.newBundleProgress(s.request.Indices, s.offsets))
+			c.startSenderUnit(attempt, s.spool, s.size, s.offer.Compressed, nil, bundle.ChunkSize, c.newBundleProgress(s.request.Indices, s.offsets))
 			connections := 0
 			for i, connection := range c.connectionsSnapshot() {
 				if i > 0 && connection != nil {

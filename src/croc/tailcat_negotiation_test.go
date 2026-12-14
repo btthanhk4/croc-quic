@@ -453,8 +453,11 @@ func TestAutoTransportSkipsTailcatForOlderPeer(t *testing.T) {
 		Options: Options{
 			IsSender:     true,
 			Transport:    TransportAuto,
-			RelayAddress: "127.0.0.1:1",
+			RelayAddress: untrustedQUICRelay(t),
 			RelayPorts:   []string{"1"},
+			// croc-quic takes the data stream count from Streams, not
+			// from RelayPorts: one stream makes the relay path dial.
+			Streams: 1,
 		},
 		conn:    make([]*comm.Comm, 2),
 		stop:    newStop(context.Background()),
@@ -479,8 +482,11 @@ func TestAutoTransportSkipsTailcatBelowThreshold(t *testing.T) {
 		Options: Options{
 			IsSender:     true,
 			Transport:    TransportAuto,
-			RelayAddress: "127.0.0.1:1",
+			RelayAddress: untrustedQUICRelay(t),
 			RelayPorts:   []string{"1"},
+			// croc-quic takes the data stream count from Streams, not
+			// from RelayPorts: one stream makes the relay path dial.
+			Streams: 1,
 		},
 		conn:    make([]*comm.Comm, 2),
 		stop:    newStop(context.Background()),

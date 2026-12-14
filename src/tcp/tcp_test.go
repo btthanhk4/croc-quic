@@ -315,10 +315,7 @@ func TestPendingHandshakeLimitRejectsExcessConnections(t *testing.T) {
 	defer second.Close()
 	waitForPendingHandshakes(t, s, 2)
 
-	excess, err := net.DialTimeout("tcp", address, time.Second)
-	if err != nil {
-		t.Fatalf("dial excess connection: %v", err)
-	}
+	excess := openPartialHandshake(t, address)
 	defer excess.Close()
 	waitForRawConnectionClose(t, excess)
 	assertRelayEvent(t, events, "relay-handshake-rejected")
@@ -346,15 +343,18 @@ func TestPendingHandshakeDeadlineClosesIdleAndPartialConnections(t *testing.T) {
 	)
 	defer stopServer()
 
-	idle, err := net.DialTimeout("tcp", address, time.Second)
+	// An opened stream that has carried no data does not exist at the relay
+	// (RFC 9000 §2.1), so it must leave the only handshake slot free.
+	idle, err := dialTestStream(t, address, time.Second)
 	if err != nil {
-		t.Fatalf("dial idle connection: %v", err)
+		t.Fatalf("dial idle stream: %v", err)
 	}
-	waitForPendingHandshakes(t, s, 1)
-	waitForRawConnectionClose(t, idle)
-	assertRelayEvent(t, events, "relay-handshake-timeout")
-	idle.Close()
+	time.Sleep(150 * time.Millisecond)
 	waitForPendingHandshakes(t, s, 0)
+	if err := PingServer(address); err != nil {
+		t.Fatalf("an idle stream took the handshake slot: %v", err)
+	}
+	idle.Close()
 
 	partial := openPartialHandshake(t, address)
 	waitForPendingHandshakes(t, s, 1)
@@ -441,7 +441,7 @@ func startTestServer(t *testing.T, maxRoomsOpen int) (string, func()) {
 
 func startConfiguredTestServer(t *testing.T, opts ...serverOptsFunc) (*server, string, func()) {
 	t.Helper()
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	probe, err := listenTestStreams(t)
 	if err != nil {
 		t.Fatalf("reserve test port: %v", err)
 	}
@@ -507,7 +507,7 @@ func startConfiguredTestServer(t *testing.T, opts ...serverOptsFunc) (*server, s
 
 func openPartialHandshake(t *testing.T, address string) net.Conn {
 	t.Helper()
-	connection, err := net.DialTimeout("tcp", address, time.Second)
+	connection, err := dialTestStream(t, address, time.Second)
 	if err != nil {
 		t.Fatalf("dial partial handshake: %v", err)
 	}
@@ -826,10 +826,22 @@ func TestRoomRecreationAfterTTL(t *testing.T) {
 func TestLargeDataTransfer(t *testing.T) {
 	log.SetLevel("error")
 	go Run("debug", "127.0.0.1", "8391", "pass123", "8392")
-	time.Sleep(100 * time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for PingServer("127.0.0.1:8391") != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("relay did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 
-	c1, _, _, _ := ConnectToTCPServer("127.0.0.1:8391", "pass123", "bigRoom")
-	c2, _, _, _ := ConnectToTCPServer("127.0.0.1:8391", "pass123", "bigRoom")
+	c1, _, _, err := ConnectToTCPServer("127.0.0.1:8391", "pass123", "bigRoom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, _, _, err := ConnectToTCPServer("127.0.0.1:8391", "pass123", "bigRoom")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Generate data larger than standard buffer (e.g., 1 MB)
 	largeData := make([]byte, 1024*1024)
@@ -837,8 +849,12 @@ func TestLargeDataTransfer(t *testing.T) {
 		largeData[i] = byte(i % 256)
 	}
 
-	err := c1.Send(largeData)
-	assert.Nil(t, err)
+	// Send while c2 reads. A QUIC stream holds only what the flow-control
+	// windows allow (512 KiB on each leg at first, plus the relay's copy
+	// buffer), so a 1 MiB message sent before the receiver starts reading
+	// can block for good; over TCP the socket buffers used to hide this.
+	sent := make(chan error, 1)
+	go func() { sent <- c1.Send(largeData) }()
 
 	var received []byte
 	// Receive data, as it might arrive in chunks (though chanFromConn buffers it)
@@ -854,6 +870,7 @@ func TestLargeDataTransfer(t *testing.T) {
 	}
 
 	assert.True(t, bytes.Equal(largeData, received), "Large data mismatch")
+	assert.Nil(t, <-sent)
 
 	c1.Close()
 	c2.Close()
@@ -882,7 +899,7 @@ func TestServerReleasesPort(t *testing.T) {
 }
 
 func TestServerHonorsIPv4LoopbackBind(t *testing.T) {
-	probe, err := net.Listen("tcp4", "127.0.0.2:0")
+	probe, err := net.ListenPacket("udp4", "127.0.0.2:0")
 	if err != nil {
 		t.Skipf("alternate IPv4 loopback address is unavailable: %v", err)
 	}
@@ -899,16 +916,18 @@ func TestServerHonorsIPv4LoopbackBind(t *testing.T) {
 		t.Fatalf("split server address: %v", err)
 	}
 
+	// On loopback a listening relay completes the QUIC handshake in a few
+	// milliseconds, so no answer within 500 ms means nothing listens there.
 	alternateAddress := net.JoinHostPort("127.0.0.2", port)
-	connection, err := net.DialTimeout("tcp4", alternateAddress, 100*time.Millisecond)
+	connection, err := dialTestStream(t, alternateAddress, 500*time.Millisecond)
 	if err == nil {
 		connection.Close()
-		t.Fatalf("server configured for %s also accepted a connection on %s", address, alternateAddress)
+		t.Fatalf("server configured for %s also accepted a QUIC connection on %s", address, alternateAddress)
 	}
 }
 
 func TestMeasureServerLatencyContextCancellationClosesConnection(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenTestStreams(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -959,11 +978,11 @@ func TestMeasureServerLatencyContextCancellationClosesConnection(t *testing.T) {
 }
 
 func TestDualStackRelayBridgesIPv4AndIPv6(t *testing.T) {
-	probe, err := net.Listen("tcp6", "[::1]:0")
+	probe, err := net.ListenPacket("udp6", "[::1]:0")
 	if err != nil {
 		t.Skipf("IPv6 loopback is unavailable: %v", err)
 	}
-	_, port, err := net.SplitHostPort(probe.Addr().String())
+	_, port, err := net.SplitHostPort(probe.LocalAddr().String())
 	if err != nil {
 		probe.Close()
 		t.Fatalf("split probe address: %v", err)

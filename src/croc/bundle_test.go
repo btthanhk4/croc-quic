@@ -324,12 +324,11 @@ func TestBundleNegotiationAndLifecycleRejectLegacyMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []message.Type{message.TypeFinished, message.TypeRecipientReady, message.TypeCloseSender, message.TypeCloseRecipient} {
-		payload, err := message.Encode(c.Key, message.Message{Type: kind})
-		if err != nil {
+		if _, err := message.Encode(c.Key, message.Message{Type: kind}); err != nil {
 			t.Fatal(err)
 		}
 		c.Key = make([]byte, 32)
-		payload, err = message.Encode(c.Key, message.Message{Type: kind})
+		payload, err := message.Encode(c.Key, message.Message{Type: kind})
 		if err != nil {
 			t.Fatal(err)
 		}

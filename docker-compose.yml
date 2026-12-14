@@ -1,0 +1,111 @@
+# The spec's lab topology as containers: sender and relay share net-a, relay
+# and receiver share net-b, so the two peers reach each other only through
+# the relay. Every node gets 2 CPUs, 2 GiB and NET_ADMIN.
+#
+#     docker compose up --build --abort-on-container-exit sender
+#
+# runs one transfer of 20 MiB from sender to receiver and prints the SHA-256
+# on both sides. The relay's certificate comes from a throwaway lab CA
+# (service "certs", benchmark/harness/devca.sh, valid 30 days), so clients use
+# the normal chain check (--ca-cert) rather than pinning.
+#
+# To shape a leg, e.g. 50 ms RTT with 1% loss on relay -> receiver:
+#     docker compose exec -u 0 relay tc qdisc replace dev eth1 root netem delay 25ms loss 1%
+#     docker compose exec -u 0 receiver tc qdisc replace dev eth0 root netem delay 25ms
+# (check the interface names with `ip -br addr` first).
+#
+# The benchmark did not use this file: benchmark/harness/lab.py builds the
+# same topology with network namespaces, without Docker's VM and bridges on
+# the data path (benchmark/README.md).
+name: croc-quic
+
+x-node: &node
+  image: croc-quic:lab
+  build:
+    context: .
+    target: lab
+  cap_add: [NET_ADMIN]
+  cpus: 2
+  mem_limit: 2g
+  volumes:
+    - certs:/certs
+
+x-client-env: &client-env
+  CROC_PASS: ${CROC_PASS:-compose-relay-pass}
+  CROC_SECRET: ${CROC_SECRET:-compose-demo-code-4821}
+  CROC_CA_CERT: /certs/ca.pem
+
+services:
+  certs:
+    <<: *node
+    user: "0"
+    network_mode: none
+    entrypoint: ["sh", "/devca.sh", "/certs", "nobody"]
+    command: []
+    volumes:
+      - certs:/certs
+      - ./benchmark/harness/devca.sh:/devca.sh:ro
+
+  relay:
+    <<: *node
+    command: ["relay"]
+    environment:
+      CROC_PASS: ${CROC_PASS:-compose-relay-pass}
+      CROC_TLS_CERT: /certs/relay.pem
+      CROC_TLS_KEY: /certs/relay.key
+    healthcheck:
+      test: ["CMD-SHELL", "netstat -uln | grep -q ':9009 '"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+    networks:
+      net-a:
+        ipv4_address: 10.10.1.2
+      net-b:
+        ipv4_address: 10.10.2.2
+
+  receiver:
+    <<: *node
+    entrypoint: ["sh", "-c"]
+    command:
+      - /croc --yes --overwrite --relay 10.10.2.2:9009 --out /tmp/recv && sha256sum /tmp/recv/*
+    environment: *client-env
+    depends_on:
+      relay:
+        condition: service_healthy
+    networks:
+      net-b:
+        ipv4_address: 10.10.2.3
+
+  sender:
+    <<: *node
+    entrypoint: ["sh", "-c"]
+    command:
+      - head -c 20971520 /dev/urandom > /tmp/demo.bin && sha256sum /tmp/demo.bin && sleep 2 && /croc --yes --relay 10.10.1.2:9009 send /tmp/demo.bin
+    environment: *client-env
+    depends_on:
+      relay:
+        condition: service_healthy
+      receiver:
+        condition: service_started
+    networks:
+      net-a:
+        ipv4_address: 10.10.1.3
+
+networks:
+  net-a:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.10.1.0/24
+  net-b:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.10.2.0/24
+
+volumes:
+  certs:

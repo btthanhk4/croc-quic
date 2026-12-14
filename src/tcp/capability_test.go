@@ -122,10 +122,10 @@ func TestRelayCapabilityExpiryAndMixedPortRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set.registerPort()
-	set.registerPort()
+	// croc-quic serves every stream on one UDP port: the capability set is
+	// usable once its single listener has registered.
 	if _, err := set.issue("192.0.2.1", "room"); err == nil {
-		t.Fatal("capability emitted before every port registered")
+		t.Fatal("capability emitted before the listener registered")
 	}
 	set.registerPort()
 	now := time.Unix(1_900_000_000, 0)
@@ -142,11 +142,11 @@ func TestRelayCapabilityExpiryAndMixedPortRegistration(t *testing.T) {
 
 func freeTCPPort(t *testing.T) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenTestStreams(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	port := strconv.Itoa(listener.Addr().(*net.UDPAddr).Port)
 	listener.Close()
 	return port
 }

@@ -1,12 +1,27 @@
 [Unit]
-Description=croc relay
-After=network.target
+Description=croc-quic relay (QUIC over UDP)
+Documentation=file:///usr/share/doc/croc-quic/deployment.md
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 DynamicUser=yes
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# Settings: CROC_PORT, CROC_RETRY, limits (see docs/deployment.md).
+EnvironmentFile=-/etc/croc-quic/relay.env
+# Certificate, key and relay password are handed over as credentials, so the
+# dynamic user can read them while the files stay root-only. --pass and
+# CROC_PASS accept a file path.
+LoadCredential=relay.pem:/etc/croc-quic/relay.pem
+LoadCredential=relay.key:/etc/croc-quic/relay.key
+LoadCredential=pass:/etc/croc-quic/pass
+Environment=CROC_TLS_CERT=%d/relay.pem CROC_TLS_KEY=%d/relay.key CROC_PASS=%d/pass
 ExecStart=/usr/bin/croc relay
+Restart=on-failure
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
 
 [Install]
 WantedBy=multi-user.target

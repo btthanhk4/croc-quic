@@ -3,7 +3,6 @@ package utils
 import (
 	"archive/zip"
 	"bufio"
-	"bytes"
 	"compress/flate"
 	"context"
 	"crypto/md5"
@@ -15,7 +14,6 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -354,50 +352,6 @@ func SHA256(s string) string {
 	return hex.EncodeToString(sha.Sum(nil))
 }
 
-// PublicIP returns public ip address
-func PublicIP() (ip string, err error) {
-	return PublicIPContext(context.Background())
-}
-
-// PublicIPContext returns the public IPv4 address while allowing the caller to
-// cancel the lookup.
-func PublicIPContext(ctx context.Context) (ip string, err error) {
-	// ask ipv4.icanhazip.com for the public ip
-	// by making http request
-	// if the request fails, return nothing
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://ipv4.icanhazip.com", nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-
-	// read the body of the response
-	// and return the ip address
-	buf := new(bytes.Buffer)
-	buf.ReadFrom(resp.Body)
-	ip = strings.TrimSpace(buf.String())
-
-	return
-}
-
-// LocalIP returns local ip address
-func LocalIP() string {
-	conn, err := net.Dial("udp", "8.8.8.8:80")
-	if err != nil {
-		log.Error(err)
-		return ""
-	}
-	defer conn.Close()
-
-	localAddr := conn.LocalAddr().(*net.UDPAddr)
-
-	return localAddr.IP.String()
-}
-
 // GenerateRandomPin returns a randomly generated pin with set length
 func GenerateRandomPin() string {
 	var s strings.Builder
@@ -626,9 +580,6 @@ func ChunkRangesToChunks(chunkRanges []int64) (chunks []int64) {
 func GetLocalIPs() (ips []string, err error) {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
-		if ip := LocalIP(); ip != "" {
-			return []string{ip}, nil
-		}
 		return
 	}
 	return localIPsFromAddrs(addrs), nil
@@ -655,23 +606,6 @@ func RandomFileName() (fname string, err error) {
 	}
 	fname = filepath.Base(f.Name())
 	_ = f.Close()
-	return
-}
-
-func FindOpenPorts(host string, portNumStart, numPorts int) (openPorts []int) {
-	openPorts = []int{}
-	for port := portNumStart; port-portNumStart < 200; port++ {
-		timeout := 100 * time.Millisecond
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, fmt.Sprint(port)), timeout)
-		if conn != nil {
-			conn.Close()
-		} else if err != nil {
-			openPorts = append(openPorts, port)
-		}
-		if len(openPorts) >= numPorts {
-			return
-		}
-	}
 	return
 }
 

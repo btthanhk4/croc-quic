@@ -70,6 +70,12 @@ func (c *Client) recordPeerFeatures(features []string) {
 	// Bundle feature handling remains in the shared transfer implementation.
 	c.bundles.peerHandshake = supportsFeature(features, bundle.Feature)
 	c.bundles.peerNative = c.bundles.peerHandshake && supportsFeature(features, bundle.NativeFeature)
+	if n := parseDataStreamsFeature(features); n > 0 {
+		c.peerDataStreams = n
+	}
+	if n := parseChunkSizeFeature(features); n > 0 {
+		c.peerChunkSize = n
+	}
 }
 func (c *Client) startPeerPake() error {
 	c.activePAKE = c.transferPakeMode()

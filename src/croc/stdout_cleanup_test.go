@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,18 +108,16 @@ func TestStdoutDoesNotDeleteUnwrittenLocalFile(t *testing.T) {
 			}
 			t.Cleanup(func() { receiveOverwriteInput = originalInput })
 
-			localPorts := freeConsecutiveTestPorts(t, 2)
-			localAddress := net.JoinHostPort("127.0.0.1", localPorts[0])
+			// croc-quic has no local relay: both peers use a QUIC test relay.
+			relay := startTestRelay(t, 1)
 			secret := fmt.Sprintf("8123-stdoutclean-%d", time.Now().UnixNano())
 			sender, err := newTestClient(Options{
 				IsSender:      true,
 				SharedSecret:  secret,
-				RelayAddress:  localAddress,
-				RelayPorts:    append([]string(nil), localPorts...),
+				RelayAddress:  relay.address,
 				RelayPassword: "pass123",
 				NoPrompt:      true,
-				DisableLocal:  false,
-				OnlyLocal:     true,
+				DisableLocal:  true,
 				Curve:         "ed25519",
 				GitIgnore:     false,
 				NoCompress:    true,
@@ -131,12 +128,11 @@ func TestStdoutDoesNotDeleteUnwrittenLocalFile(t *testing.T) {
 			receiver, err := newTestClient(Options{
 				IsSender:      false,
 				SharedSecret:  secret,
-				RelayAddress:  localAddress,
-				IP:            localAddress,
+				RelayAddress:  relay.address,
 				RelayPassword: "pass123",
 				Stdout:        true,
 				NoPrompt:      true,
-				DisableLocal:  false,
+				DisableLocal:  true,
 				Curve:         "ed25519",
 				NoCompress:    true,
 			})
@@ -152,7 +148,7 @@ func TestStdoutDoesNotDeleteUnwrittenLocalFile(t *testing.T) {
 			go func() {
 				results <- sender.Send(filesInfo, emptyFolders, totalNumberFolders)
 			}()
-			waitForRelayPorts(t, localPorts)
+			time.Sleep(100 * time.Millisecond)
 			go func() {
 				results <- receiver.Receive()
 			}()

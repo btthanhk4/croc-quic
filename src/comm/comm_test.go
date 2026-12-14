@@ -5,81 +5,105 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"testing"
 	"time"
 
 	log "github.com/schollz/croc/v11/src/logger"
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestComm(t *testing.T) {
 	token := make([]byte, 3000)
 	if _, err := rand.Read(token); err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	listener, dialer := startTestRelay(t)
 
-	// Use dynamic port allocation to avoid conflicts
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	serverDone := make(chan error, 1)
+	go func() {
+		serverDone <- func() error {
+			connection, err := listener.Accept()
+			if err != nil {
+				return err
+			}
+			defer connection.Close()
+			log.Debugf("client %s connected", connection.RemoteAddr().String())
+			c := New(connection)
+			// A QUIC stream reaches the relay with the client's first
+			// frame, so the client speaks first.
+			data, err := c.Receive()
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal([]byte("hello, relay"), data) {
+				return fmt.Errorf("received %q, want %q", data, "hello, relay")
+			}
+			if err := c.Send([]byte("hello, world")); err != nil {
+				return err
+			}
+			for _, want := range [][]byte{[]byte("hello, computer"), {'\x00'}, token} {
+				data, err := c.Receive()
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(want, data) {
+					return fmt.Errorf("received %d bytes, want %d", len(data), len(want))
+				}
+			}
+			return nil
+		}()
+	}()
+
+	ctx := quictransport.WithDialer(context.Background(), dialer)
+	a, err := NewConnectionContext(ctx, listener.Addr().String(), 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	portStr := listener.Addr().String()
-	listener.Close() // Close the listener so we can reopen it in the goroutine
-
-	go func() {
-		log.Debug("starting TCP server on " + portStr)
-		server, err := net.Listen("tcp", portStr)
-		if err != nil {
-			log.Error(err)
-			return
-		}
-		defer func() {
-			if err := server.Close(); err != nil {
-				log.Error(err)
-			}
-		}()
-		// spawn a new goroutine whenever a client connects
-		for {
-			connection, err := server.Accept()
-			if err != nil {
-				log.Error(err)
-			}
-			log.Debugf("client %s connected", connection.RemoteAddr().String())
-			go func(_ int, connection net.Conn) {
-				c := New(connection)
-				err = c.Send([]byte("hello, world"))
-				assert.Nil(t, err)
-				data, err := c.Receive()
-				assert.Nil(t, err)
-				assert.Equal(t, []byte("hello, computer"), data)
-				data, err = c.Receive()
-				assert.Nil(t, err)
-				assert.Equal(t, []byte{'\x00'}, data)
-				data, err = c.Receive()
-				assert.Nil(t, err)
-				assert.Equal(t, token, data)
-			}(port, connection)
-		}
-	}()
-
-	time.Sleep(300 * time.Millisecond)
-	a, err := NewConnection(portStr, 10*time.Minute)
-	assert.Nil(t, err)
+	assert.Nil(t, a.Send([]byte("hello, relay")))
 	data, err := a.Receive()
 	assert.Equal(t, []byte("hello, world"), data)
 	assert.Nil(t, err)
 	assert.Nil(t, a.Send([]byte("hello, computer")))
 	assert.Nil(t, a.Send([]byte{'\x00'}))
-
 	assert.Nil(t, a.Send(token))
+	assert.NoError(t, <-serverDone)
+
 	_ = a.Connection()
 	a.Close()
 	assert.NotNil(t, a.Send(token))
 	_, err = a.Write(token)
 	assert.NotNil(t, err)
+}
+
+// startTestRelay starts a QUIC listener with a fresh self-signed certificate
+// on a free UDP port of 127.0.0.1 and returns it with a dialer that pins the
+// certificate. Both are closed when the test ends.
+func startTestRelay(tb testing.TB) (*quictransport.StreamListener, *quictransport.Dialer) {
+	tb.Helper()
+	cert, err := quictransport.GenerateSelfSigned("127.0.0.1")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	listener, err := quictransport.Listen("udp", "127.0.0.1:0", cert, quictransport.ListenOptions{})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	dialer, err := quictransport.NewDialer(quictransport.Trust{
+		Pins: []string{quictransport.Fingerprint(cert.Certificate[0])},
+	}, quictransport.DialerOptions{})
+	if err != nil {
+		_ = listener.Close()
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		dialer.Close(quictransport.CodeCompleted, "test finished")
+		_ = listener.Close()
+	})
+	return listener, dialer
 }
 
 func TestReceiveRejectsOversizedMessage(t *testing.T) {
@@ -265,31 +289,30 @@ func BenchmarkFrameWrite(b *testing.B) {
 }
 
 func benchmarkFrameWriter(b *testing.B, payloadSize int, write func(net.Conn) error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, dialer := startTestRelay(b)
+	ctx := quictransport.WithDialer(context.Background(), dialer)
+	connection, err := dialer.DialStream(ctx, listener.Addr().String(), "127.0.0.1")
 	if err != nil {
 		b.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		connection, acceptErr := listener.Accept()
+		// The relay sees the stream once the first frame arrives.
+		server, acceptErr := listener.Accept()
 		if acceptErr != nil {
 			done <- acceptErr
 			return
 		}
-		defer connection.Close()
+		defer server.Close()
 		frame := make([]byte, payloadSize+8)
 		for range b.N {
-			if _, readErr := io.ReadFull(connection, frame); readErr != nil {
+			if _, readErr := io.ReadFull(server, frame); readErr != nil {
 				done <- readErr
 				return
 			}
 		}
 		done <- nil
 	}()
-	connection, err := net.Dial("tcp", listener.Addr().String())
-	if err != nil {
-		b.Fatal(err)
-	}
 	b.ResetTimer()
 	for range b.N {
 		if err = write(connection); err != nil {
@@ -297,9 +320,8 @@ func benchmarkFrameWriter(b *testing.B, payloadSize int, write func(net.Conn) er
 		}
 	}
 	b.StopTimer()
-	connection.Close()
-	listener.Close()
 	if err = <-done; err != nil {
 		b.Fatal(err)
 	}
+	connection.Close()
 }

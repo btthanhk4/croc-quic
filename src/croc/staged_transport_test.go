@@ -239,7 +239,7 @@ func TestStagedTransportDeadlineCleansUp(t *testing.T) {
 
 func TestStagedReceiverRelaySelectionFallsBackWithoutStandby(t *testing.T) {
 	client := &Client{
-		Options:             Options{Transport: TransportAuto, RelayPorts: []string{"1", "2", "3", "4"}},
+		Options:             Options{Transport: TransportAuto, RelayPorts: []string{"1", "2", "3", "4"}, Streams: 4},
 		conn:                make([]*comm.Comm, 1),
 		peerInlineMetadata:  true,
 		peerStagedTransport: true,

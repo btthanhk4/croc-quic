@@ -1,51 +1,59 @@
 BINARY := croc
-WEB_BINARY := croc-web
-UPDATE_BINARY := croc-update
-LINUX_ARCH ?= amd64
-AIR_VERSION := v1.65.1
 BUILD_FLAGS := -buildvcs=false -trimpath -tags netgo,osusergo
 LDFLAGS := -s -w -buildid=
-STORE_DIR ?= ./tmp/store
-STORE_DOWNLOADS ?= 100
-TEST_WEB_URL ?= http://localhost:9014
-TEST_FILE ?= README.md
-TEST_OUT_DIR ?= ./tmp/receive-test
+LINUX_ARCH ?= amd64
+# Experiments for `make campaign`, in the order the measured campaign ran.
+EXPS ?= E2 E3 E5 E6 E7 E4 E8 E1
+PYTHON ?= python3
 
-.PHONY: build build-linux web-assets build-web serve check-test-server send-test receive-test
+.PHONY: build build-linux test race ci bench-binaries bench campaign analyze plots acceptance docker compose-demo clean
 
 build:
 	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags="$(LDFLAGS)" -o $(BINARY) .
-	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags="$(LDFLAGS)" -o $(UPDATE_BINARY) ./cmd/croc-update
 
 # Override LINUX_ARCH to build for another Linux architecture (e.g. arm64).
 build-linux:
 	GOOS=linux GOARCH=$(LINUX_ARCH) $(MAKE) build
 
-web/node_modules/.package-lock.json: web/package.json web/package-lock.json
-	cd web && npm ci --no-audit --no-fund
+test:
+	go test -count=1 ./...
 
-web-assets: web/node_modules/.package-lock.json
-	cd web && npm run embed
+race:
+	go test -race -count=1 ./...
 
-build-web: web-assets
-	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags="$(LDFLAGS)" -o $(WEB_BINARY) ./cmd/croc-web
+# AC-1: gofmt, vet, staticcheck, build, test and race test, logs kept under
+# benchmark/results/ci/<UTC timestamp>/.
+ci:
+	benchmark/ci/run-ci.sh
 
-serve:
-	go run github.com/air-verse/air@$(AIR_VERSION) -c .air.toml -- --bind 0.0.0.0:9014 --store-dir "$(STORE_DIR)" --store-downloads "$(STORE_DOWNLOADS)"
+# The two binaries the benchmark harness runs (needs ../croc-v11.7.2 with
+# benchmark/baseline-patch applied). Run as the normal user.
+bench-binaries:
+	benchmark/harness/build-binaries.sh
 
-check-test-server:
-	@curl --fail --silent --show-error --max-time 5 "$(TEST_WEB_URL)/healthz" > /dev/null || { \
-		printf 'Start make serve in another terminal first (expected %s).\n' "$(TEST_WEB_URL)" >&2; \
-		exit 1; \
-	}
+# One experiment: make bench EXP=E2 (as root: network namespaces, tc).
+bench:
+	@test -n "$(EXP)" || { echo "usage: make bench EXP=E2" >&2; exit 1; }
+	$(PYTHON) benchmark/harness/bench.py --exp $(EXP) --resume
 
-send-test: check-test-server
-	@mkdir -p ./tmp/send-test-config
-	CROC_SECRET= CROC_STORE_TOKEN= CROC_CONFIG_DIR="$(CURDIR)/tmp/send-test-config" \
-		go run . --confirm --no-update-check --web-url "$(TEST_WEB_URL)" \
-		send --no-local --transport relay "$(TEST_FILE)"
+campaign:
+	benchmark/harness/campaign.sh $(EXPS)
 
-receive-test: check-test-server
-	@mkdir -p ./tmp/receive-test-config "$(TEST_OUT_DIR)"
-	CROC_SECRET= CROC_STORE_TOKEN= CROC_CONFIG_DIR="$(CURDIR)/tmp/receive-test-config" \
-		go run . --confirm --no-update-check --out "$(TEST_OUT_DIR)" --yes
+analyze:
+	$(PYTHON) benchmark/analysis/analyze.py $(EXPS)
+
+plots:
+	$(PYTHON) benchmark/analysis/plots.py $(EXPS)
+
+acceptance:
+	$(PYTHON) benchmark/acceptance/acceptance.py
+
+docker:
+	docker build -t croc-quic .
+
+# Relay, sender and receiver on two networks; one 20 MiB transfer.
+compose-demo:
+	docker compose up --build --abort-on-container-exit sender
+
+clean:
+	rm -f $(BINARY)

@@ -50,8 +50,6 @@ func TestPQRejectsUnsupportedUsesBeforeConnecting(t *testing.T) {
 		{[]string{"--pake", "unknown"}, "invalid PAKE mode"},
 		{[]string{"--pake", "pq", "--curve", "p384", "send"}, "--curve is only available"},
 		{[]string{"--pake", "pq", "--curve", "p384"}, "--curve is only available"},
-		{[]string{"--pake", "pq", "store"}, "only supported for live"},
-		{[]string{"--pake", "pq", "ssh"}, "not SSH"},
 	} {
 		t.Run(test.want+"/"+test.args[len(test.args)-1], func(t *testing.T) {
 			app := newApp()
@@ -60,8 +58,6 @@ func TestPQRejectsUnsupportedUsesBeforeConnecting(t *testing.T) {
 			require.ErrorContains(t, err, test.want)
 		})
 	}
-	t.Setenv("CROC_STORE_TOKEN", "croc-store-v1.invalid")
-	require.ErrorContains(t, newApp().Run([]string{"croc", "--pake", "pq"}), "only supported for live")
 }
 
 func TestExplicitCurveSelectsSPAKE2(t *testing.T) {

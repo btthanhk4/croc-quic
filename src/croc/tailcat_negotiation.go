@@ -64,6 +64,7 @@ type tailcatAttemptState struct {
 	statusErr     error
 }
 
+//lint:ignore ST1005 the message begins with a proper noun
 var errTailcatSetupFinished = errors.New("Tailcat setup finished after transport selection")
 
 func (a *transferAttemptState) beginTailcatSetup(parent context.Context) (context.Context, context.CancelFunc, time.Time) {
@@ -88,6 +89,7 @@ func (a *transferAttemptState) setTailcatPending(bundle *tailcatDataBundle, canc
 		if cancel != nil {
 			cancel()
 		}
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Tailcat returned an empty connection")
 	}
 	a.tailcat.pendingMu.Lock()
@@ -154,6 +156,7 @@ func (a *transferAttemptState) closeTailcatPending() {
 
 func (a *transferAttemptState) sendTailcatStatus(control *comm.Comm, key []byte, status string) error {
 	if a == nil || control == nil {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Tailcat status control connection is unavailable")
 	}
 	a.tailcat.statusOnce.Do(func() {
@@ -213,6 +216,9 @@ func (c *Client) activateSecureChannel(attempt *transferAttemptState) (err error
 func (c *Client) pakeFeatures() []string {
 	features := []string{sas.Feature, inlinePeerMetadataFeature, progressiveFileHashFeature, chunkedFileInfoFeature, stagedTransportFeature, implicitTailcatReadyFeature, bundle.Feature, bundle.NativeFeature}
 	features = c.pakeCapabilityFeatures(features)
+	if c.Options.IsSender {
+		features = append(features, dataStreamsFeature(c.dataStreamCount()), chunkSizeFeature(c.chunkSize()))
+	}
 	if !c.localTailcatSupported() {
 		return features
 	}
@@ -643,6 +649,7 @@ func (c *Client) processTailcatOffer(m message.Message, attempt *transferAttempt
 		return errors.New("sender rejected a Tailcat offer from the receiver")
 	}
 	if !c.localTailcatSupported() || !c.tailcat.peerCapable {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Tailcat offer received without negotiated Tailcat mode")
 	}
 	if c.tailcat.offerReceived {
@@ -732,6 +739,7 @@ func (c *Client) processTransportSelect(m message.Message, attempt *transferAtte
 			case <-attempt.tailcatPendingReady():
 				bundle, cancel = attempt.takeTailcatPending()
 			case <-time.After(stagedSelectionTimeout):
+				//lint:ignore ST1005 the message begins with a proper noun
 				return errors.New("Tailcat selected before receiver connection became ready")
 			case <-c.stop.ctx.Done():
 				return c.stop.ctx.Err()
@@ -741,6 +749,7 @@ func (c *Client) processTransportSelect(m message.Message, attempt *transferAtte
 			if cancel != nil {
 				cancel()
 			}
+			//lint:ignore ST1005 the message begins with a proper noun
 			return errors.New("Tailcat selected without a ready connection")
 		}
 		log.Debug("selected Tailcat data transport")

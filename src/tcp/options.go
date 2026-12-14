@@ -1,6 +1,7 @@
 package tcp
 
 import (
+	"crypto/tls"
 	"fmt"
 	"slices"
 	"time"
@@ -152,8 +153,8 @@ func WithRoomProtocolCallback(callback func(RoomProtocol)) serverOptsFunc {
 	}
 }
 
-// WithFastAdmission shares one capability key and replay set across every
-// advertised port of a relay process.
+// WithFastAdmission gives the relay the capability key and replay set used to
+// admit a client's data streams without repeating the relay PAKE.
 func WithFastAdmission(capabilities *RelayCapabilitySet) serverOptsFunc {
 	return func(s *server) error {
 		if capabilities == nil {
@@ -161,6 +162,61 @@ func WithFastAdmission(capabilities *RelayCapabilitySet) serverOptsFunc {
 		}
 		s.fastAdmission = capabilities
 		capabilities.registerPort()
+		return nil
+	}
+}
+
+// WithTLSCertificate sets the certificate the relay presents in the QUIC/TLS
+// handshake. Without it the relay uses quictransport.DefaultServerCertificate.
+func WithTLSCertificate(cert tls.Certificate) serverOptsFunc {
+	return func(s *server) error {
+		if len(cert.Certificate) == 0 {
+			return fmt.Errorf("relay TLS certificate is empty")
+		}
+		s.tlsCert = &cert
+		return nil
+	}
+}
+
+// WithRequireRetry makes the relay validate each client address with a QUIC
+// Retry packet before keeping any connection state (RFC 9000 §8.1).
+func WithRequireRetry(require bool) serverOptsFunc {
+	return func(s *server) error {
+		s.requireRetry = require
+		return nil
+	}
+}
+
+// WithRetryAbove makes the relay validate client addresses with a QUIC Retry
+// while at least limit QUIC handshakes are in progress (0: only
+// WithRequireRetry decides).
+func WithRetryAbove(limit int) serverOptsFunc {
+	return func(s *server) error {
+		if limit < 0 {
+			return fmt.Errorf("retry threshold must not be negative")
+		}
+		s.retryAbove = limit
+		return nil
+	}
+}
+
+// WithMaxConnectionsPerSource caps the QUIC connections one source IP
+// address may hold open at the same time (0: no cap).
+func WithMaxConnectionsPerSource(limit int) serverOptsFunc {
+	return func(s *server) error {
+		if limit < 0 {
+			return fmt.Errorf("max connections per source must not be negative")
+		}
+		s.maxConnsPerSource = limit
+		return nil
+	}
+}
+
+// WithQlogDir makes the relay write a qlog trace of every QUIC connection
+// into dir (debugging only).
+func WithQlogDir(dir string) serverOptsFunc {
+	return func(s *server) error {
+		s.qlogDir = dir
 		return nil
 	}
 }

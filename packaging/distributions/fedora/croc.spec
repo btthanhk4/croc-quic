@@ -75,7 +75,7 @@ done
 
 %files -f %{go_vendor_license_filelist}
 %doc THIRD_PARTY_NOTICES.md
-%doc README.md src/install/default.txt
+%doc README.md
 %{_bindir}/croc
 %{bash_completions_dir}/croc
 %{zsh_completions_dir}/_croc

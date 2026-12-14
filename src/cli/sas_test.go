@@ -35,22 +35,3 @@ func TestSASPromptUsesCapturedTerminal(t *testing.T) {
 		t.Fatalf("missing terminal prompt: %q", output.String())
 	}
 }
-
-func TestStoredTransfersRejectConfirmBeforeIO(t *testing.T) {
-	t.Setenv("CROC_CONFIG_DIR", t.TempDir())
-	// The background version check can write its cache during TempDir cleanup.
-	// This test only exercises stored-transfer validation.
-	t.Setenv("CROC_DO_CHECK", "0")
-	for _, args := range [][]string{
-		{"croc", "--confirm", "store", "missing.txt"},
-		{"croc", "--confirm", "send", "--store", "missing.txt"},
-	} {
-		if err := newApp().RunContext(t.Context(), args); err == nil || !strings.Contains(err.Error(), "--confirm is only supported for live transfers") {
-			t.Errorf("%v: %v", args, err)
-		}
-	}
-	t.Setenv("CROC_STORE_TOKEN", "invalid-token")
-	if err := newApp().RunContext(t.Context(), []string{"croc", "--confirm"}); err == nil || !strings.Contains(err.Error(), "--confirm is only supported for live transfers") {
-		t.Fatalf("stored receive: %v", err)
-	}
-}

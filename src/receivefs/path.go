@@ -188,9 +188,11 @@ func validateComponent(component string) error {
 		}
 	}
 	if strings.Contains(component, ":") {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Windows alternate-data-stream syntax")
 	}
 	if strings.HasSuffix(component, ".") || strings.HasSuffix(component, " ") {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Windows-trimmed trailing character")
 	}
 	stem := component
@@ -199,6 +201,7 @@ func validateComponent(component string) error {
 	}
 	upper := strings.ToUpper(stem)
 	if isWindowsDeviceName(upper) {
+		//lint:ignore ST1005 the message begins with a proper noun
 		return errors.New("Windows reserved device name")
 	}
 	return nil

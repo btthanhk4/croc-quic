@@ -8,20 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/magisterquis/connectproxy"
+	"github.com/schollz/croc/v11/src/benchtiming"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/models"
-	"github.com/schollz/croc/v11/src/utils"
-	"golang.org/x/net/proxy"
+	"github.com/schollz/croc/v11/src/quictransport"
 )
-
-var Socks5Proxy = ""
-var HttpProxy = ""
 
 var MAGIC_BYTES = []byte("croc")
 
@@ -36,19 +30,22 @@ var ErrMessageTooLarge = errors.New("message too large")
 // control messages enough time to arrive through a relay.
 const messageBodyReadTimeout = 10 * time.Minute
 
-// Comm is some basic TCP communication
+// Comm frames croc messages on one relay stream (a QUIC stream in croc-quic)
 type Comm struct {
 	connection net.Conn
 	writeMu    sync.Mutex
 }
 
-// NewConnection gets a new comm to a tcp address
+// NewConnection opens a new relay stream (see NewConnectionContext).
 func NewConnection(address string, timelimit ...time.Duration) (c *Comm, err error) {
 	return NewConnectionContext(context.Background(), address, timelimit...)
 }
 
-// NewConnectionContext gets a new comm to a TCP address and makes direct and
-// proxy dials return promptly when ctx is canceled.
+// NewConnectionContext opens a new bidirectional QUIC stream to the relay at
+// address. The stream is opened on the QUIC connection that the dialer
+// attached to ctx (quictransport.WithDialer) keeps for that relay, so all
+// streams of one client share one connection and one handshake. There is no
+// TCP path and no proxy path: croc-quic speaks only QUIC over UDP.
 func NewConnectionContext(ctx context.Context, address string, timelimit ...time.Duration) (c *Comm, err error) {
 	if ctx == nil {
 		return nil, errors.New("comm connection context is required")
@@ -63,107 +60,31 @@ func NewConnectionContext(ctx context.Context, address string, timelimit ...time
 		dialCtx, cancel = context.WithTimeout(ctx, tlimit)
 	}
 	defer cancel()
-	var connection net.Conn
-	if Socks5Proxy != "" && !utils.IsLocalIP(address) {
-		var dialer proxy.Dialer
-		proxyAddress := Socks5Proxy
-		// prepend schema if no schema is given
-		if !strings.Contains(proxyAddress, `://`) {
-			proxyAddress = `socks5://` + proxyAddress
-		}
-		socks5ProxyURL, urlParseError := url.Parse(proxyAddress)
-		if urlParseError != nil {
-			err = fmt.Errorf("unable to parse socks proxy url: %s", urlParseError)
-			log.Debug(err)
-			return
-		}
-		dialer, err = proxy.FromURL(socks5ProxyURL, proxy.Direct)
-		if err != nil {
-			err = fmt.Errorf("proxy failed: %w", err)
-			log.Debug(err)
-			return
-		}
-		log.Debug("dialing with dialer.Dial")
-		connection, err = dialProxyContext(dialCtx, dialer, "tcp", address)
-	} else if HttpProxy != "" && !utils.IsLocalIP(address) {
-		var dialer proxy.Dialer
-		proxyAddress := HttpProxy
-		// prepend schema if no schema is given
-		if !strings.Contains(proxyAddress, `://`) {
-			proxyAddress = `http://` + proxyAddress
-		}
-		HttpProxyURL, urlParseError := url.Parse(proxyAddress)
-		if urlParseError != nil {
-			err = fmt.Errorf("unable to parse http proxy url: %s", urlParseError)
-			log.Debug(err)
-			return
-		}
-		dialer, err = connectproxy.New(HttpProxyURL, proxy.Direct)
-		if err != nil {
-			err = fmt.Errorf("proxy failed: %w", err)
-			log.Debug(err)
-			return
-		}
-		log.Debug("dialing with dialer.Dial")
-		connection, err = dialProxyContext(dialCtx, dialer, "tcp", address)
-
-	} else {
-		log.Debugf("dialing to %s with timelimit %s", address, tlimit)
-		var directAddress string
-		directAddress, err = models.ResolveRelayAddress(dialCtx, address)
-		if err == nil {
-			connection, err = (&net.Dialer{}).DialContext(dialCtx, "tcp", directAddress)
-		}
+	dialer, err := quictransport.DialerFrom(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("comm.NewConnection failed: %w", err)
 	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("comm.NewConnection failed: bad relay address %q: %w", address, err)
+	}
+	log.Debugf("opening QUIC stream to %s with timelimit %s", address, tlimit)
+	benchtiming.Mark("dial-start")
+	directAddress, err := models.ResolveRelayAddress(dialCtx, address)
 	if err != nil {
 		err = fmt.Errorf("comm.NewConnection failed: %w", err)
 		log.Debug(err)
-		return
+		return nil, err
+	}
+	connection, err := dialer.DialStream(dialCtx, directAddress, host)
+	if err != nil {
+		err = fmt.Errorf("comm.NewConnection failed: %w", err)
+		log.Debug(err)
+		return nil, err
 	}
 	c = New(connection)
-	log.Debugf("connected to '%s'", address)
-	return
-}
-
-type dialResult struct {
-	connection net.Conn
-	err        error
-}
-
-func dialProxyContext(ctx context.Context, dialer proxy.Dialer, network, address string) (net.Conn, error) {
-	if contextDialer, ok := dialer.(proxy.ContextDialer); ok {
-		connection, err := contextDialer.DialContext(ctx, network, address)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			if connection != nil {
-				_ = connection.Close()
-			}
-			return nil, ctxErr
-		}
-		return connection, err
-	}
-	result := make(chan dialResult)
-	go func() {
-		connection, err := dialer.Dial(network, address)
-		select {
-		case result <- dialResult{connection: connection, err: err}:
-		case <-ctx.Done():
-			if connection != nil {
-				_ = connection.Close()
-			}
-		}
-	}()
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case dialed := <-result:
-		if err := ctx.Err(); err != nil {
-			if dialed.connection != nil {
-				_ = dialed.connection.Close()
-			}
-			return nil, err
-		}
-		return dialed.connection, dialed.err
-	}
+	log.Debugf("opened QUIC stream %d to '%s'", connection.StreamID(), address)
+	return c, nil
 }
 
 // New returns a new comm
@@ -240,6 +161,12 @@ func (c *Comm) readWithDeadline(readDeadline time.Time) (buf []byte, numBytes in
 }
 
 func (c *Comm) readWithDeadlineInto(dst []byte, readDeadline time.Time, maxMessageSize int) (buf []byte, numBytes int, bs []byte, err error) {
+	return c.readFrameInto(dst, readDeadline, maxMessageSize, nil)
+}
+
+// readFrameInto reads one frame; onHeader, if set, sees the frame length as
+// soon as the header has arrived.
+func (c *Comm) readFrameInto(dst []byte, readDeadline time.Time, maxMessageSize int, onHeader func(int)) (buf []byte, numBytes int, bs []byte, err error) {
 	if maxMessageSize < 0 || uint64(maxMessageSize) > uint64(^uint32(0)) {
 		return nil, 0, nil, fmt.Errorf("invalid maximum message size %d", maxMessageSize)
 	}
@@ -273,6 +200,9 @@ func (c *Comm) readWithDeadlineInto(dst []byte, readDeadline time.Time, maxMessa
 		return
 	}
 	numBytes = int(numBytesUint32)
+	if onHeader != nil {
+		onHeader(numBytes)
+	}
 
 	// Shorten the reading deadline in case getting weird data, while still
 	// allowing large resume-control messages to cross slower relays.
@@ -312,8 +242,17 @@ func (c *Comm) Receive() (b []byte, err error) {
 // ReceiveInto receives a framed message, reusing dst when it has enough
 // capacity. Callers must finish using the returned bytes before the next call.
 func (c *Comm) ReceiveInto(dst []byte) (b []byte, err error) {
-	b, _, _, err = c.readWithDeadlineInto(dst, time.Now().Add(3*time.Hour), maxReadMessageSize)
+	b, _, _, err = c.readFrameInto(dst, time.Now().Add(3*time.Hour), maxReadMessageSize, markDataFrameHeader)
 	return
+}
+
+// markDataFrameHeader records T4 of the benchmark, the first data byte at
+// the receiver: the header of the first frame longer than croc's one-byte
+// keep-alive ping. Only the receiver's data connections call ReceiveInto.
+func markDataFrameHeader(numBytes int) {
+	if numBytes > 1 {
+		benchtiming.Mark("first-data-frame-received")
+	}
 }
 
 // ReceiveWithDeadline receives one framed message without allowing any part

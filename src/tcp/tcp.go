@@ -3,6 +3,7 @@ package tcp
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	log "github.com/schollz/croc/v11/src/logger"
@@ -19,6 +21,7 @@ import (
 	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/crypt"
 	"github.com/schollz/croc/v11/src/message"
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/schollz/croc/v11/src/redact"
 )
 
@@ -47,6 +50,17 @@ type server struct {
 	joinLimitWindow               time.Duration
 	admissionLimits               *admissionLimiter
 	fastAdmission                 *RelayCapabilitySet
+
+	// QUIC: the relay's TLS certificate (nil: DefaultServerCertificate),
+	// whether every client must complete a Retry round trip first, the
+	// number of handshakes in progress above which they must, the cap on
+	// connections per source address, and the qlog directory (debugging
+	// only).
+	tlsCert           *tls.Certificate
+	requireRetry      bool
+	retryAbove        int
+	maxConnsPerSource int
+	qlogDir           string
 
 	// stopRoomCleanup chan struct{}
 	// replaced by stop ctx.go
@@ -98,6 +112,8 @@ func newDefaultServer() *server {
 	s := new(server)
 	s.maxPendingHandshakes = DEFAULT_MAX_PENDING_HANDSHAKES
 	s.maxPendingHandshakesPerSource = DEFAULT_MAX_PENDING_HANDSHAKES_PER_SOURCE
+	s.maxConnsPerSource = DEFAULT_MAX_CONNECTIONS_PER_SOURCE
+	s.retryAbove = DEFAULT_RETRY_ABOVE_HANDSHAKES
 	s.firstMessageTimeout = DEFAULT_FIRST_MESSAGE_TIMEOUT
 	s.handshakeTimeout = DEFAULT_HANDSHAKE_TIMEOUT
 	s.maxRoomsOpen = DEFAULT_MAX_ROOMS_OPEN
@@ -240,33 +256,56 @@ func (s *server) startWithListener(listener net.Listener) (err error) {
 }
 
 func (s *server) run() (err error) {
-	network := "tcp"
+	network := "udp"
 	addr := net.JoinHostPort(s.host, s.port)
 	if s.host != "" {
 		ip := net.ParseIP(s.host)
 		if ip == nil {
-			var tcpIP *net.IPAddr
-			tcpIP, err = net.ResolveIPAddr("ip", s.host)
+			var resolved *net.IPAddr
+			resolved, err = net.ResolveIPAddr("ip", s.host)
 			if err != nil {
 				return err
 			}
-			ip = tcpIP.IP
+			ip = resolved.IP
 		}
 		addr = net.JoinHostPort(ip.String(), s.port)
 		if ip.To4() != nil {
-			network = "tcp4"
+			network = "udp4"
 		} else {
-			network = "tcp6"
+			network = "udp6"
 		}
 
 	}
-	log.Infof("starting TCP server on %s", addr)
-	lc := net.ListenConfig{}
-	listener, err := lc.Listen(s.stop.ctx, network, addr)
+	cert, err := s.certificate()
+	if err != nil {
+		return err
+	}
+	listener, err := quictransport.Listen(network, addr, cert,
+		quictransport.ListenOptions{RequireRetry: s.requireRetry, RetryAbove: s.retryAbove,
+			MaxConnsPerSource: s.maxConnsPerSource, QlogDir: s.qlogDir})
 	if err != nil {
 		return fmt.Errorf("error listening on %s: %w", addr, err)
 	}
+	log.Infof("starting QUIC relay on udp %s (ALPN %s, certificate SHA-256 %s)", addr, quictransport.ALPN,
+		quictransport.FormatFingerprint(quictransport.Fingerprint(cert.Certificate[0])))
 	return s.serve(listener)
+}
+
+// certificate returns the relay's TLS certificate: the configured one, or the
+// process default (a self-signed certificate generated on first use).
+func (s *server) certificate() (tls.Certificate, error) {
+	if s.tlsCert != nil {
+		return *s.tlsCert, nil
+	}
+	cert, generated, err := quictransport.DefaultServerCertificate(s.host)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("generate relay certificate: %w", err)
+	}
+	if generated {
+		log.Infof("generated a self-signed relay certificate; clients must pass --relay-cert-sha256 %s",
+			quictransport.Fingerprint(cert.Certificate[0]))
+	}
+	return cert, nil
 }
 
 func (s *server) serve(listener net.Listener) error {
@@ -276,7 +315,7 @@ func (s *server) serve(listener net.Listener) error {
 	stopClose := context.AfterFunc(s.stop.ctx, func() { listener.Close() })
 	defer stopClose()
 	close(s.started)
-	log.Debugf("started TCP server on %s", addr)
+	log.Debugf("started relay on %s", addr)
 
 	// spawn a new goroutine whenever a client connects
 	for {
@@ -317,15 +356,22 @@ func (s *server) serve(listener net.Listener) error {
 			room := handshake.room
 			if errCommunication != nil {
 				var netErr net.Error
+				code := quictransport.CodeProtocolError
 				if errors.As(errCommunication, &netErr) && netErr.Timeout() {
+					code = quictransport.CodeTimeout
 					if s.stop.ctx.Err() == nil {
 						s.reportRelayEvent("relay-handshake-timeout")
 					}
 					log.Debugf("relay-%s: handshake timed out: %v", connection.RemoteAddr().String(), errCommunication)
 				} else {
+					if errors.Is(errCommunication, ErrBadPassword) {
+						code = quictransport.CodeAuthFailed
+					}
 					log.Debugf("relay-%s: %s", connection.RemoteAddr().String(), errCommunication.Error())
 				}
-				connection.Close()
+				// Deliver any queued reply (for example "bad password"), then
+				// refuse further data on this stream with the reason code.
+				closeStreamWithCode(connection, code)
 				return
 			}
 			if room == pingRoom {
@@ -435,6 +481,9 @@ func (s *server) deleteOldRooms() {
 
 var weakKey = []byte{1, 2, 3}
 
+// ErrBadPassword is returned when a client presents the wrong relay password.
+var ErrBadPassword = errors.New("bad password")
+
 // ErrAdmissionLimited is returned when a relay refuses a room join under its
 // configured per-source or per-room admission policy.
 var ErrAdmissionLimited = errors.New("relay admission rate limited")
@@ -511,7 +560,7 @@ func (s *server) clientHandshake(c *comm.Comm, deadline, firstMessageDeadline ti
 		return
 	}
 	if strings.TrimSpace(string(passwordBytes)) != strings.TrimSpace(s.password) {
-		passwordErr := fmt.Errorf("bad password")
+		passwordErr := ErrBadPassword
 		enc, encryptErr := crypt.Encrypt([]byte(passwordErr.Error()), strongKeyForEncryption)
 		if encryptErr != nil {
 			return handshakeResult{}, encryptErr
@@ -602,7 +651,14 @@ func (s *server) clientCommunication(c *comm.Comm, handshake handshakeResult) (r
 	if s.admissionLimits == nil {
 		s.admissionLimits = newAdmissionLimiter(s.sourceJoinLimit, s.roomJoinLimit, s.joinLimitWindow)
 	}
-	if allowed, reason := s.admissionLimits.allowWithReason(canonicalSource(c.Connection().RemoteAddr()), room); !allowed {
+	var allowed bool
+	var reason string
+	if handshake.fast {
+		allowed, reason = s.admissionLimits.allowRoomWithReason(room)
+	} else {
+		allowed, reason = s.admissionLimits.allowWithReason(canonicalSource(c.Connection().RemoteAddr()), room)
+	}
+	if !allowed {
 		s.reportRelayEvent(reason)
 		err = sendAdmission("rate limited")
 		if err != nil {
@@ -704,12 +760,6 @@ func (s *server) deleteRoom(room string) {
 	delete(s.rooms.rooms, room)
 }
 
-// pipe creates a full-duplex pipe between the two sockets and
-// transfers data from one to the other.
-func pipe(conn1 net.Conn, conn2 net.Conn) {
-	pipeWithProtocol(conn1, conn2, nil)
-}
-
 const relayProtocolMessageLimit = 64 * 1024
 
 type firstFrameObserver struct {
@@ -767,7 +817,7 @@ func observedRoomProtocol(payload []byte) (RoomProtocol, bool) {
 	return RoomProtocolSSH, true
 }
 
-func copyWithProtocolObservation(dst, src net.Conn, onFrame func([]byte)) error {
+func copyWithProtocolObservation(dst io.Writer, src net.Conn, onFrame func([]byte)) error {
 	observer := &firstFrameObserver{onFrame: onFrame}
 	buffer := make([]byte, 32*1024)
 	for !observer.done {
@@ -793,21 +843,28 @@ func copyWithProtocolObservation(dst, src net.Conn, onFrame func([]byte)) error 
 			return readErr
 		}
 	}
-	// Resume the normal net.Conn copy path after the first frame so long-lived
-	// transfers can still use the platform's optimized socket forwarding.
-	_, err := io.Copy(dst, src)
-	return err
+	// Copy the rest of the stream with the relay's bounded buffer.
+	return relayCopy(dst, src)
 }
+
+// relayTap, when set, wraps the writer of each direction of a relayed stream
+// pair. Only the AC-7 security tests set it (export_test.go), to observe or
+// alter the bytes the relay forwards; it is nil in production.
+var relayTap atomic.Pointer[func(io.Writer) io.Writer]
 
 func pipeWithProtocol(conn1 net.Conn, conn2 net.Conn, callback func(RoomProtocol)) {
 	copyDone := make(chan error, 2)
 	var reportOnce sync.Once
 	copyDirection := func(dst, src net.Conn) {
+		var w io.Writer = dst
+		if tap := relayTap.Load(); tap != nil {
+			w = (*tap)(dst)
+		}
 		var err error
 		if callback == nil {
-			_, err = io.Copy(dst, src)
+			err = relayCopy(w, src)
 		} else {
-			err = copyWithProtocolObservation(dst, src, func(payload []byte) {
+			err = copyWithProtocolObservation(w, src, func(payload []byte) {
 				protocol, ok := observedRoomProtocol(payload)
 				if ok {
 					reportOnce.Do(func() { callback(protocol) })
@@ -818,9 +875,59 @@ func pipeWithProtocol(conn1 net.Conn, conn2 net.Conn, callback func(RoomProtocol
 	}
 	go copyDirection(conn2, conn1)
 	go copyDirection(conn1, conn2)
-	if err := <-copyDone; err != nil && !errors.Is(err, net.ErrClosed) {
+	err := <-copyDone
+	if err != nil && !errors.Is(err, net.ErrClosed) {
 		log.Debugf("relay pipe closed: %v", err)
 	}
+	// A stream that ended with an error (reset by its peer, connection
+	// closed, idle timeout) aborts the paired stream with the same
+	// application error code, so the other peer learns why promptly.
+	// A clean FIN is forwarded as FIN when the room is deleted.
+	if code, abort := quictransport.CodeFromError(err); abort {
+		abortStream(conn1, code)
+		abortStream(conn2, code)
+	}
+}
+
+// relayCopyBufferSize bounds the memory the relay uses per copy direction.
+const relayCopyBufferSize = 64 * 1024
+
+var relayCopyBuffers = sync.Pool{New: func() any {
+	buffer := make([]byte, relayCopyBufferSize)
+	return &buffer
+}}
+
+func relayCopy(dst io.Writer, src net.Conn) error {
+	buffer := relayCopyBuffers.Get().(*[]byte)
+	defer relayCopyBuffers.Put(buffer)
+	_, err := io.CopyBuffer(dst, struct{ io.Reader }{src}, *buffer)
+	return err
+}
+
+type codeCloser interface {
+	CloseWithError(quictransport.Code)
+}
+
+type gracefulCodeCloser interface {
+	CloseGracefully(quictransport.Code)
+}
+
+func abortStream(conn net.Conn, code quictransport.Code) {
+	if closer, ok := conn.(codeCloser); ok {
+		closer.CloseWithError(code)
+		return
+	}
+	_ = conn.Close()
+}
+
+// closeStreamWithCode sends what is already queued, then FIN, and stops the
+// peer from sending more with STOP_SENDING carrying code.
+func closeStreamWithCode(conn net.Conn, code quictransport.Code) {
+	if closer, ok := conn.(gracefulCodeCloser); ok {
+		closer.CloseGracefully(code)
+		return
+	}
+	_ = conn.Close()
 }
 
 func PingServer(address string) (err error) {

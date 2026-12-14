@@ -48,7 +48,7 @@ func TestMalformedRelayResponseDoesNotPanicClient(t *testing.T) {
 		[]byte("{}"),
 	} {
 		t.Run(string(payload), func(t *testing.T) {
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			listener, err := listenTestStreams(t)
 			require.NoError(t, err)
 			defer listener.Close()
 

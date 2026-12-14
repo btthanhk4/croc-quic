@@ -15,11 +15,11 @@ import (
 // TCP_BUFFER_SIZE is the maximum packet size
 const TCP_BUFFER_SIZE = 1024 * 64
 
-// Default relay addresses retain their hostnames until dialing so proxies can
-// resolve them remotely. DEFAULT_RELAY can be overridden using --relay.
+// croc-quic has no public relay: the public croc relays speak TCP only. The
+// relay must be given with --relay (or CROC_RELAY).
 var (
-	DEFAULT_RELAY      = "croc.schollz.com:9009"
-	DEFAULT_RELAY6     = "croc6.schollz.com:9009"
+	DEFAULT_RELAY      = ""
+	DEFAULT_RELAY6     = ""
 	DEFAULT_PORT       = "9009"
 	DEFAULT_PASSPHRASE = "pass123"
 	INTERNAL_DNS       = false

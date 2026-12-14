@@ -29,7 +29,7 @@ func (l *trackedListener) Accept() (net.Conn, error) {
 
 func newTrackedListener(t *testing.T) *trackedListener {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := listenTestStreams(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,11 @@ func TestRunWithListenerServesReservedSocket(t *testing.T) {
 	}
 	waitForRawConnectionClose(t, pending)
 	waitForConnectionClose(t, client)
-	reused, err := net.Listen("tcp", address)
+	udpAddress, err := net.ResolveUDPAddr("udp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused, err := net.ListenUDP("udp", udpAddress)
 	if err != nil {
 		t.Fatalf("listener address was not reusable: %v", err)
 	}

@@ -7,7 +7,6 @@ import (
 
 	"github.com/schollz/croc/v11/src/comm"
 	log "github.com/schollz/croc/v11/src/logger"
-	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/utils"
 )
 
@@ -46,6 +45,9 @@ func newRequestedChunkQueue(ranges []int64, fileSize, chunkSize int64, onDone fu
 	return queue
 }
 
+// chunkSize is the size of the chunks the queue hands out (ranges[0]).
+func (q *requestedChunkQueue) chunkSize() int64 { return q.ranges[0] }
+
 func (q *requestedChunkQueue) claim() (int64, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -80,14 +82,14 @@ func (q *requestedChunkQueue) signalDone() {
 
 func (c *Client) startSenderChunkQueue(attempt *transferAttemptState, file *os.File) {
 	c.startSenderUnit(attempt, file, c.FilesToTransfer[c.FilesToTransferCurrentNum].Size,
-		c.currentFileUsesCompression(), c.CurrentFileChunkRanges, nil)
+		c.currentFileUsesCompression(), c.CurrentFileChunkRanges, int64(c.chunkSize()), nil)
 }
 
-func (c *Client) startSenderUnit(attempt *transferAttemptState, file *os.File, size int64, compressed bool, ranges []int64, progress func(int64, int)) {
+func (c *Client) startSenderUnit(attempt *transferAttemptState, file *os.File, size int64, compressed bool, ranges []int64, chunkSize int64, progress func(int64, int)) {
 	queue := newRequestedChunkQueue(
 		ranges,
 		size,
-		models.TCP_BUFFER_SIZE/2,
+		chunkSize,
 		func() {
 			log.Debug("closing file")
 			if err := file.Close(); err != nil && !errors.Is(err, os.ErrClosed) {

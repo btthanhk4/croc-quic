@@ -27,10 +27,10 @@ import (
 	"github.com/schollz/croc/v11/src/message"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/pakekey"
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/schollz/croc/v11/src/receivefs"
 	"github.com/schollz/croc/v11/src/tcp"
 	"github.com/schollz/croc/v11/src/utils"
-	"github.com/schollz/peerdiscovery"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -281,39 +281,6 @@ func TestFailedPakeConfirmationDoesNotActivateSecureChannel(t *testing.T) {
 	if client.Key != nil || client.dataAEAD != nil || !client.pakeConfirmationPending {
 		t.Fatal("failed confirmation activated or cleared the pending secure channel")
 	}
-}
-
-func TestDiscoverReceivePeersTimesOut(t *testing.T) {
-	oldDiscover := peerDiscover
-	oldTimeout := receivePeerDiscoveryTimeout
-	oldTimeLimit := receivePeerDiscoveryTimeLimit
-	defer func() {
-		peerDiscover = oldDiscover
-		receivePeerDiscoveryTimeout = oldTimeout
-		receivePeerDiscoveryTimeLimit = oldTimeLimit
-	}()
-
-	receivePeerDiscoveryTimeout = 10 * time.Millisecond
-	receivePeerDiscoveryTimeLimit = time.Hour
-	peerDiscover = func(settings ...peerdiscovery.Settings) ([]peerdiscovery.Discovered, error) {
-		<-settings[0].StopChan
-		return nil, nil
-	}
-
-	c := &Client{
-		Options: Options{
-			MulticastAddress: "239.255.255.250",
-		},
-		stop: newStop(context.Background()),
-	}
-
-	start := time.Now()
-	discoveries := c.discoverReceivePeers()
-
-	assert.Empty(t, discoveries)
-	assert.Less(t, time.Since(start), 500*time.Millisecond)
-	assert.Equal(t, len(receiveStatusLookingForSender), c.receiveStatusWidth)
-	c.clearReceiveStatus()
 }
 
 func TestHostileSymlinkThenSameNameFileOverwritesSymlinkTarget(t *testing.T) {
@@ -1554,7 +1521,13 @@ func TestNewCtxCancellationClosesBlockedControlConnection(t *testing.T) {
 }
 
 func TestReceiveCancellationClosesPendingRelayConnection(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	// A QUIC listener that never answers the relay handshake. Its Accept
+	// returns the receiver's control stream once the first bytes arrive.
+	cert, _, err := quictransport.DefaultServerCertificate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := quictransport.Listen("udp", "127.0.0.1:0", cert, quictransport.ListenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1826,230 +1799,6 @@ func TestZipArchiveName(t *testing.T) {
 	}
 }
 
-func TestCrocLocal(t *testing.T) {
-	log.SetLevel("trace")
-	defer os.Remove("LICENSE")
-	defer os.Remove("touched")
-	localPorts := freeConsecutiveTestPorts(t, 2)
-	localAddress := net.JoinHostPort("127.0.0.1", localPorts[0])
-
-	log.Debug("setting up sender")
-	sender, err := newTestClient(Options{
-		IsSender:      true,
-		SharedSecret:  "8123-testingthecroc",
-		Debug:         true,
-		RelayAddress:  localAddress,
-		RelayPorts:    append([]string(nil), localPorts...),
-		RelayPassword: "pass123",
-		Stdout:        true,
-		NoPrompt:      true,
-		DisableLocal:  false,
-		OnlyLocal:     true,
-		Curve:         "ed25519",
-		Overwrite:     true,
-		GitIgnore:     false,
-	})
-	if err != nil {
-		panic(err)
-	}
-	log.Debug("setting up receiver")
-	receiver, err := newTestClient(Options{
-		IsSender:      false,
-		SharedSecret:  "8123-testingthecroc",
-		Debug:         true,
-		RelayAddress:  localAddress,
-		IP:            localAddress,
-		RelayPassword: "pass123",
-		Stdout:        true,
-		NoPrompt:      true,
-		DisableLocal:  false,
-		Curve:         "ed25519",
-		Overwrite:     true,
-	})
-	if err != nil {
-		panic(err)
-	}
-
-	touched, err := os.Create("touched")
-	if err != nil {
-		t.Fatalf("create touched file: %v", err)
-	}
-	if err := touched.Close(); err != nil {
-		t.Fatalf("close touched file: %v", err)
-	}
-	results := make(chan error, 2)
-	go func() {
-		filesInfo, emptyFolders, totalNumberFolders, errGet := GetFilesInfo([]string{"../../LICENSE", "touched"}, false, false, []string{})
-		if errGet != nil {
-			results <- fmt.Errorf("get file info: %w", errGet)
-			return
-		}
-		results <- sender.Send(filesInfo, emptyFolders, totalNumberFolders)
-	}()
-	waitForRelayPorts(t, localPorts)
-	go func() {
-		results <- receiver.Receive()
-	}()
-
-	waitForTransferResults(t, results, 2, 20*time.Second, sender, receiver)
-}
-
-func TestSenderAndReceiverPreferLocalRelayOverExternalRelay(t *testing.T) {
-	log.SetLevel("warn")
-	externalRelay := startTestRelay(t, 4)
-
-	tempFile, cleanup := createTestFile(t, 64)
-	defer cleanup()
-	receivedFile := filepath.Base(tempFile)
-	defer os.Remove(receivedFile)
-
-	secret := fmt.Sprintf("localrelay-%d", time.Now().UnixNano())
-	sender, err := newTestClient(Options{
-		IsSender:      true,
-		SharedSecret:  secret,
-		Debug:         true,
-		RelayAddress:  externalRelay.address,
-		RelayPorts:    append([]string(nil), externalRelay.allPorts...),
-		RelayPassword: "pass123",
-		NoPrompt:      true,
-		DisableLocal:  false,
-		Curve:         "siec",
-		Overwrite:     true,
-		GitIgnore:     false,
-		NoCompress:    true,
-	})
-	if err != nil {
-		t.Fatalf("create sender: %v", err)
-	}
-	sender.localIPLookup = func() ([]string, error) {
-		return []string{"127.0.0.1"}, nil
-	}
-	filesInfo, emptyFolders, totalNumberFolders, err := GetFilesInfo([]string{tempFile}, false, false, []string{})
-	if err != nil {
-		t.Fatalf("GetFilesInfo: %v", err)
-	}
-	receiver, err := newTestClient(Options{
-		IsSender:      false,
-		SharedSecret:  secret,
-		Debug:         true,
-		RelayAddress:  externalRelay.address,
-		RelayPassword: "pass123",
-		NoPrompt:      true,
-		DisableLocal:  false,
-		TestFlag:      true,
-		Curve:         "siec",
-		Overwrite:     true,
-		NoCompress:    true,
-	})
-	if err != nil {
-		t.Fatalf("create receiver: %v", err)
-	}
-
-	errc := make(chan error, 2)
-	go func() {
-		errc <- sender.Send(filesInfo, emptyFolders, totalNumberFolders)
-	}()
-	go func() {
-		errc <- receiver.Receive()
-	}()
-
-	waitForTransferResults(t, errc, 2, 20*time.Second, sender, receiver)
-
-	localControlAddress := net.JoinHostPort("127.0.0.1", sender.localRelayPort)
-	senderAddress, _ := sender.currentRelayControlRoute()
-	receiverAddress, _ := receiver.currentRelayControlRoute()
-	assert.Equal(t, localControlAddress, senderAddress)
-	_, receiverPort, err := net.SplitHostPort(receiverAddress)
-	assert.NoError(t, err)
-	assert.Equal(t, sender.localRelayPort, receiverPort)
-	assert.NotEqual(t, externalRelay.controlPort, receiverPort)
-}
-
-func TestSenderLocalProbeDoesNotCorruptExternalRoute(t *testing.T) {
-	log.SetLevel("warn")
-	const externalHost = "127.0.0.2"
-	probeListener, err := net.Listen("tcp", net.JoinHostPort(externalHost, "0"))
-	if err != nil {
-		t.Skipf("%s is not available: %v", externalHost, err)
-	}
-	probeListener.Close()
-
-	externalPorts := freeConsecutiveTestPortsForHost(t, externalHost, 9)
-	localPorts := freeConsecutiveTestPorts(t, 5)
-	ctx := t.Context()
-	go tcp.RunCtx(ctx, "warn", externalHost, externalPorts[0], "pass123", strings.Join(externalPorts[1:], ","))
-	for _, port := range externalPorts[1:] {
-		go tcp.RunCtx(ctx, "warn", externalHost, port, "pass123")
-	}
-	time.Sleep(250 * time.Millisecond)
-
-	tempFile, cleanup := createTestFile(t, 0)
-	defer cleanup()
-	receivedFile := filepath.Base(tempFile)
-	defer os.Remove(receivedFile)
-
-	secret := fmt.Sprintf("externalroute-%d", time.Now().UnixNano())
-	externalAddress := net.JoinHostPort(externalHost, externalPorts[0])
-	sender, err := newTestClient(Options{
-		IsSender:      true,
-		SharedSecret:  secret,
-		Debug:         true,
-		RelayAddress:  externalAddress,
-		RelayPorts:    localPorts,
-		RelayPassword: "pass123",
-		NoPrompt:      true,
-		DisableLocal:  false,
-		Curve:         "siec",
-		Overwrite:     true,
-		GitIgnore:     false,
-		NoCompress:    true,
-	})
-	if err != nil {
-		t.Fatalf("create sender: %v", err)
-	}
-	filesInfo, emptyFolders, totalNumberFolders, err := GetFilesInfo([]string{tempFile}, false, false, []string{})
-	if err != nil {
-		t.Fatalf("GetFilesInfo: %v", err)
-	}
-	receiver, err := newTestClient(Options{
-		IsSender:      false,
-		SharedSecret:  secret,
-		Debug:         true,
-		RelayAddress:  externalAddress,
-		RelayPassword: "pass123",
-		NoPrompt:      true,
-		DisableLocal:  true,
-		Curve:         "siec",
-		Overwrite:     true,
-		NoCompress:    true,
-	})
-	if err != nil {
-		t.Fatalf("create receiver: %v", err)
-	}
-
-	errc := make(chan error, 2)
-	go func() {
-		errc <- sender.Send(filesInfo, emptyFolders, totalNumberFolders)
-	}()
-	if err := waitHashed(sender); err != nil {
-		cancelClients(sender)
-		<-errc
-		t.Fatal(err)
-	}
-	time.Sleep(800 * time.Millisecond)
-	go func() {
-		errc <- receiver.Receive()
-	}()
-
-	waitForTransferResults(t, errc, 2, 20*time.Second, sender, receiver)
-	assert.Equal(t, externalAddress, sender.Options.RelayAddress)
-	info, err := os.Stat(receivedFile)
-	if err != nil {
-		t.Fatalf("received file missing: %v", err)
-	}
-	assert.Equal(t, int64(0), info.Size())
-}
-
 func TestCrocError(t *testing.T) {
 	content := []byte("temporary file's content")
 	tmpfile, err := os.CreateTemp("", "example")
@@ -2197,47 +1946,16 @@ func createTestFile(t *testing.T, size int) (string, func()) {
 	}
 }
 
+// freeTestPort returns a UDP port of 127.0.0.1 that nothing listens on: a
+// relay address where no QUIC relay answers.
 func freeTestPort(t *testing.T) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("listen for free port: %v", err)
+		t.Fatalf("listen for free UDP port: %v", err)
 	}
-	defer listener.Close()
-	return strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-}
-
-func freeConsecutiveTestPorts(t *testing.T, count int) []string {
-	t.Helper()
-	return freeConsecutiveTestPortsForHost(t, "127.0.0.1", count)
-}
-
-func freeConsecutiveTestPortsForHost(t *testing.T, host string, count int) []string {
-	t.Helper()
-	for range 100 {
-		base := 20000 + rand.Intn(20000)
-		listeners := make([]net.Listener, 0, count)
-		ports := make([]string, 0, count)
-		ok := true
-		for i := range count {
-			port := strconv.Itoa(base + i)
-			listener, err := net.Listen("tcp", net.JoinHostPort(host, port))
-			if err != nil {
-				ok = false
-				break
-			}
-			listeners = append(listeners, listener)
-			ports = append(ports, port)
-		}
-		for _, listener := range listeners {
-			listener.Close()
-		}
-		if ok {
-			return ports
-		}
-	}
-	t.Fatalf("could not find %d consecutive free ports", count)
-	return nil
+	defer conn.Close()
+	return strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port)
 }
 
 type testRelay struct {
@@ -2257,19 +1975,14 @@ func startTestRelay(t *testing.T, dataPorts int) testRelay {
 
 func startTestRelayWithContext(t *testing.T, ctx context.Context, dataPortCount int) testRelay {
 	t.Helper()
-	ports := freeConsecutiveTestPorts(t, dataPortCount+1)
-	controlPort := ports[0]
-	dataPorts := append([]string(nil), ports[1:]...)
+	// croc-quic: one relay on one UDP port carries the control stream and all
+	// data streams; dataPortCount no longer selects anything.
+	_ = dataPortCount
+	port := freeUDPTestPort(t)
 	var relayWG sync.WaitGroup
-	start := func(port string, banner ...string) {
-		relayWG.Go(func() {
-			_ = tcp.RunCtx(ctx, "warn", "127.0.0.1", port, "pass123", banner...)
-		})
-	}
-	start(controlPort, strings.Join(dataPorts, ","))
-	for _, port := range dataPorts {
-		start(port)
-	}
+	relayWG.Go(func() {
+		_ = tcp.RunCtx(ctx, "warn", "127.0.0.1", port, "pass123", "quic")
+	})
 	t.Cleanup(func() {
 		done := make(chan struct{})
 		go func() {
@@ -2282,24 +1995,35 @@ func startTestRelayWithContext(t *testing.T, ctx context.Context, dataPortCount 
 			t.Error("test relay goroutines did not stop")
 		}
 	})
-	waitForRelayPorts(t, ports)
+	waitForRelayPorts(t, []string{port})
 	return testRelay{
-		address:     net.JoinHostPort("127.0.0.1", controlPort),
-		controlPort: controlPort,
-		dataPorts:   dataPorts,
-		allPorts:    append([]string(nil), ports...),
+		address:     net.JoinHostPort("127.0.0.1", port),
+		controlPort: port,
+		allPorts:    []string{port},
 	}
 }
 
+// freeUDPTestPort returns a UDP port on 127.0.0.1 that was free a moment ago.
+func freeUDPTestPort(t *testing.T) string {
+	t.Helper()
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(conn.LocalAddr().(*net.UDPAddr).Port)
+	_ = conn.Close()
+	return port
+}
+
+// waitForRelayPorts waits until a QUIC relay answers a ping on each port.
 func waitForRelayPorts(t *testing.T, ports []string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for _, port := range ports {
 		address := net.JoinHostPort("127.0.0.1", port)
 		for {
-			conn, err := net.DialTimeout("tcp", address, 50*time.Millisecond)
+			_, err := tcp.MeasureServerLatency(address, 500*time.Millisecond)
 			if err == nil {
-				_ = conn.Close()
 				break
 			}
 			if time.Now().After(deadline) {
@@ -2627,29 +2351,6 @@ func TestReconnectFallsBackToRememberedRelay(t *testing.T) {
 	assert.Equal(t, relayAddress, receiver.relayControlAddress)
 	assert.Equal(t, relayAddress, sender.Options.RelayAddress)
 	assert.Equal(t, relayAddress, receiver.Options.RelayAddress)
-}
-
-func TestSenderWaitsPastAlternateRouteTimeoutAfterRouteIsReady(t *testing.T) {
-	c := &Client{
-		stop:                    newStop(context.Background()),
-		senderRouteReady:        make(chan struct{}),
-		senderRouteWaitOverride: 30 * time.Millisecond,
-	}
-	errchan := make(chan error, 1)
-	originalErr := fmt.Errorf("losing route EOF")
-
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		c.markSenderRouteReady()
-		time.Sleep(60 * time.Millisecond)
-		errchan <- nil
-	}()
-
-	start := time.Now()
-	err := c.waitForAlternateSenderRoute(errchan, originalErr)
-
-	assert.NoError(t, err)
-	assert.GreaterOrEqual(t, time.Since(start), 50*time.Millisecond)
 }
 
 func TestReconnectResumesControlDrop(t *testing.T) {

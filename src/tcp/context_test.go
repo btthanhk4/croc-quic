@@ -3,7 +3,6 @@ package tcp
 import (
 	"context"
 	"io"
-	"net"
 	"testing"
 	"time"
 
@@ -11,7 +10,7 @@ import (
 )
 
 func TestConnectToTCPServerControlContextCancelsHandshake(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenTestStreams(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	accepted := make(chan struct{})
@@ -42,7 +41,7 @@ func TestConnectToTCPServerControlContextCancelsHandshake(t *testing.T) {
 }
 
 func TestConnectToTCPServerWithCapabilityContextCancelsFastHandshake(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenTestStreams(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	accepted := make(chan struct{})

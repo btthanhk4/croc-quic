@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/schollz/croc/v11/src/benchtiming"
 	log "github.com/schollz/croc/v11/src/logger"
 )
 
@@ -42,6 +43,7 @@ func (s *startupTiming) mark(name string) {
 	elapsed := time.Since(s.started)
 	s.seen[name] = struct{}{}
 	s.mu.Unlock()
+	benchtiming.Mark(name)
 	log.Debugf("startup milestone %s elapsed=%s", name, elapsed)
 }
 

@@ -9,6 +9,7 @@ import (
 
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/message"
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/schollz/croc/v11/src/tcp"
 	"github.com/schollz/croc/v11/src/utils"
 )
@@ -68,7 +69,10 @@ func NewCtx(ctx context.Context, ops Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.stop = newStop(ctx)
+	c.stop = newStop(quictransport.WithDialer(ctx, c.quic))
+	if c.quic != nil {
+		c.quic.CancelWith(ctx)
+	}
 	c.stop.gui = true
 	c.stop.hash = func(fname string, algorithm string, showProgress ...bool) (hash256 []byte, err error) {
 		return utils.HashFileCtx(c.stop.ctx, fname, algorithm, showProgress...)
@@ -91,6 +95,11 @@ func NewCtx(ctx context.Context, ops Options) (*Client, error) {
 			case <-notified:
 				timer.Stop()
 			case <-timer.C:
+			}
+			// Tell the relay, and through it the peer, why the transfer
+			// ends: application error code 1 (requirement F-7).
+			if c.quic != nil {
+				c.quic.Close(quictransport.CodeUserCancel, "cancelled by user")
 			}
 			c.closeAttempt()
 		case <-c.stopChan:

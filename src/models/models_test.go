@@ -175,18 +175,15 @@ func TestGetConfigFile(t *testing.T) {
 	}
 }
 
-func TestDefaultRelaysKeepHostnames(t *testing.T) {
-	for _, address := range []string{DEFAULT_RELAY, DEFAULT_RELAY6} {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if host == "" || net.ParseIP(host) != nil {
-			t.Fatalf("default relay must retain its hostname, got %q", address)
-		}
-		if port != DEFAULT_PORT {
-			t.Fatalf("relay port = %q, want %q", port, DEFAULT_PORT)
-		}
+// croc-quic has no built-in relay: croc's public relays speak TCP, so a
+// default pointing at them would be the one way a transfer could leave QUIC.
+// The relay must always be given with --relay or CROC_RELAY.
+func TestNoBuiltInPublicRelay(t *testing.T) {
+	if DEFAULT_RELAY != "" || DEFAULT_RELAY6 != "" {
+		t.Fatalf("default relays = %q, %q; croc-quic must not have a built-in relay", DEFAULT_RELAY, DEFAULT_RELAY6)
+	}
+	if DEFAULT_PORT != "9009" {
+		t.Fatalf("default relay port = %q, want the single UDP port 9009", DEFAULT_PORT)
 	}
 }
 
