@@ -80,12 +80,16 @@ METRICS = {
     "peak_rss_mib_receiver": ("MiB", "lower", True),
     "peak_rss_mib_relay": ("MiB", "lower", False),
     # The whole host's CPU during the run (bench.py host_cpu): where the nodes
-    # share the CPUs, busy near 100% means the run was bound by CPU; steal is
-    # time the hypervisor held a vCPU back.
+    # share the CPUs, busy near 100% means the run was bound by CPU; iowait is
+    # idle time with disk I/O outstanding; steal is time the hypervisor held a
+    # vCPU back.
     "host_busy_pct": ("%", "lower", False),
+    "host_iowait_pct": ("%", "lower", False),
     "host_steal_pct": ("%", "lower", False),
 }
 # A cell whose median host_busy_pct reaches this is reported as CPU-bound.
+# Meaningful only where the nodes share every CPU: with two CPUs pinned to
+# each node, one node can saturate its own CPUs at a low whole-host figure.
 CPU_BOUND_PCT = 90.0
 # Metrics compared between systems/points (the rest are only summarised).
 COMPARED = ["t_total_ms", "t_setup_ms", "t_transport_ms", "t_pake_ms", "t_first_byte_ms", "t_data_ms",
@@ -313,6 +317,7 @@ def derived(run):
     hc = run.get("host_cpu") or {}
     if hc.get("busy_pct") is not None:
         m["host_busy_pct"] = hc["busy_pct"]
+        m["host_iowait_pct"] = hc.get("iowait_pct")
         m["host_steal_pct"] = hc.get("steal_pct")
     return m
 
@@ -457,12 +462,17 @@ def analyse(exp, batch_mode="latest"):
                                      kind="points"))
 
     verification = {}
+    layouts = set()
     for d in dirs:
         try:
             with open(os.path.join(d, "batch.json"), encoding="utf-8") as f:
                 meta = json.load(f)
         except (OSError, json.JSONDecodeError):
+            layouts.add("unknown")
             continue
+        node_cpus = (meta.get("environment") or {}).get("node_cpus")
+        layouts.add("shared" if isinstance(node_cpus, str) and node_cpus.startswith("shared")
+                    else "pinned" if isinstance(node_cpus, dict) else "unknown")
         for key, v in (meta.get("verification") or {}).items():
             udp = v.get("iperf3_udp") or {}
             measured, dropped = robust_rtt(v.get("ping_samples") or [])
@@ -485,6 +495,9 @@ def analyse(exp, batch_mode="latest"):
         "title": cfg.get("title"),
         "generated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "batches": [os.path.basename(d) for d in dirs],
+        # "shared" when every batch ran with the nodes sharing every CPU (lab.NODE_CPUS
+        # is None); only then does host_busy_pct say whether a run was CPU-bound.
+        "node_cpus": layouts.pop() if len(layouts) == 1 else "mixed",
         "method": {"resamples": RESAMPLES, "seed_base": SEED_BASE, "ci": "percentile bootstrap, 95%",
                    "different_if": f"CI of median difference excludes 0 and |Δ| >= {MIN_RELATIVE}% of A's median",
                    "mann_whitney": "two-sided, normal approximation, tie + continuity corrected (reference only)"},
@@ -597,17 +610,21 @@ def markdown(s):
     lines.append("")
     if any((c["stats"].get("host_busy_pct") or {}).get("n") for c in s["cells"]):
         lines += ["**CPU của cả máy trong lượt đo** (`host_cpu`: phần trăm thời gian CPU của mọi CPU cộng lại; "
-                  "steal là lúc hypervisor giữ vCPU lại)", "",
-                  "| Điểm | Hệ thống | bận, trung vị (%) | bận, lớn nhất (%) | steal, lớn nhất (%) | |",
-                  "|---|---|---|---|---|---|"]
+                  "iowait là lúc CPU rảnh mà còn I/O đĩa đang chờ; steal là lúc hypervisor giữ vCPU lại). Cột cuối chỉ kết luận khi mọi batch chạy với các nút "
+                  "dùng chung mọi CPU; khi mỗi nút có CPU riêng thì ghi —.", "",
+                  f"| Điểm | Hệ thống | bận, trung vị (%) | bận, lớn nhất (%) | iowait, trung vị (%) | "
+                  f"steal, lớn nhất (%) | "
+                  f"CPU là giới hạn (bận, trung vị ≥ {CPU_BOUND_PCT:.0f}%) |",
+                  "|---|---|---|---|---|---|---|"]
         for c in s["cells"]:
             busy, steal = c["stats"].get("host_busy_pct") or {}, c["stats"].get("host_steal_pct") or {}
+            iowait = c["stats"].get("host_iowait_pct") or {}
             if not busy.get("n"):
                 continue
-            bound = (f"CPU là giới hạn (trung vị ≥ {CPU_BOUND_PCT:.0f}%)"
-                     if busy["median"] >= CPU_BOUND_PCT else "")
+            bound = ("—" if s.get("node_cpus") != "shared"
+                     else "có" if busy["median"] >= CPU_BOUND_PCT else "không")
             lines.append(f"| {c['label']} | {c['system']} | {fmt(busy['median'])} | {fmt(busy['max'])} | "
-                         f"{fmt(steal.get('max'), 2)} | {bound} |")
+                         f"{fmt(iowait.get('median'))} | {fmt(steal.get('max'), 2)} | {bound} |")
         lines.append("")
     flagged = [(c["label"], c["system"], f) for c in s["cells"] for f in c.get("clock_flagged", [])]
     if flagged:
