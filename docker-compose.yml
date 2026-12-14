@@ -31,6 +31,8 @@ x-node: &node
     - certs:/certs
 
 x-client-env: &client-env
+  # croc keeps its settings under $HOME/.config; user nobody's home is /.
+  HOME: /tmp
   CROC_PASS: ${CROC_PASS:-compose-relay-pass}
   CROC_SECRET: ${CROC_SECRET:-compose-demo-code-4821}
   CROC_CA_CERT: /certs/ca.pem
@@ -71,7 +73,7 @@ services:
     <<: *node
     entrypoint: ["sh", "-c"]
     command:
-      - /croc --yes --overwrite --relay 10.10.2.2:9009 --out /tmp/recv && sha256sum /tmp/recv/*
+      - mkdir -p /tmp/recv && /croc --yes --overwrite --relay 10.10.2.2:9009 --out /tmp/recv && sha256sum /tmp/recv/*
     environment: *client-env
     depends_on:
       relay:
