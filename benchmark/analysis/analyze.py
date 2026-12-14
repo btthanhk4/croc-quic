@@ -10,10 +10,12 @@ Rules (all from the spec):
     timings are not averaged (they describe nothing that finished);
   * a run disturbed by the host is listed but neither counted nor averaged,
     whether it succeeded or not: its clock was paused, stepped or slewed
-    ("clock"), the writeback hold was gone when it ended ("writeback"), or
-    it overlapped a time when the laptop ran on battery or was in Modern
-    Standby (Windows power events in benchmark/results/host/*.json).
-    bench.py repeats such runs at the end of the batch;
+    ("clock"), the writeback hold was gone when it ended ("writeback"), the
+    host deleted its timing marks so that nothing was measured ("timing":
+    systemd-logind's RemoveIPC, bench.disturbed), or it overlapped a time
+    when the laptop ran on battery or was in Modern Standby (Windows power
+    events in benchmark/results/host/*.json). bench.py repeats the first
+    three kinds at the end of the batch;
   * per cell: n, median, mean, sd, min, max and a 95% bootstrap confidence
     interval of the median (10,000 resamples, percentile method); P95 only
     when a cell has at least 30 runs;
@@ -370,7 +372,8 @@ def analyse(exp, batch_mode="latest"):
         cell = cells.setdefault(key, {"label": label, "system": r["system"], "point": r["point"],
                                       "bytes": r.get("bytes"), "files": r.get("files"),
                                       "warmups": 0, "profiled": 0, "measured": 0, "success": 0, "repeats": 0,
-                                      "clock_flagged": [], "writeback_flagged": [], "power_flagged": [],
+                                      "clock_flagged": [], "writeback_flagged": [], "timing_flagged": [],
+                                      "power_flagged": [],
                                       "failures": [], "values": {}})
         if r.get("warmup"):
             cell["warmups"] += 1
@@ -402,6 +405,14 @@ def analyse(exp, batch_mode="latest"):
                                               "dirty_ratio": writeback.get("vm.dirty_ratio"),
                                               "success": r.get("success")})
             continue
+        if r.get("success") and not (r.get("marks_sender") and r.get("marks_receiver")):
+            # The data moved, but the host deleted one side's timing marks
+            # (bench.disturbed, "timing"): there is nothing to measure.
+            cell["timing_flagged"].append({"order": r.get("order"), "batch": r["_batch"],
+                                           "started": r.get("started"),
+                                           "sender_marks": bool(r.get("marks_sender")),
+                                           "receiver_marks": bool(r.get("marks_receiver"))})
+            continue
         power = power_overlap(r, windows)
         if power:
             cell["power_flagged"].append({"order": r.get("order"), "batch": r["_batch"], "events": power,
@@ -425,7 +436,8 @@ def analyse(exp, batch_mode="latest"):
             stats[metric] = describe(values, f"{exp}|{label}|{system}|{metric}", boot=METRICS[metric][2])
         summary_cells.append({k: cell[k] for k in ("label", "system", "point", "bytes", "files", "warmups",
                                                    "profiled", "measured", "success", "repeats", "clock_flagged",
-                                                   "writeback_flagged", "power_flagged", "failures")}
+                                                   "writeback_flagged", "timing_flagged", "power_flagged",
+                                                   "failures")}
                              | {"stats": stats})
 
     order_labels = []
@@ -640,6 +652,15 @@ def markdown(s):
                   "`benchmark/harness/lab.py`, phần Page-cache writeback)", ""]
         lines += [f"- {lab} / {sys_}: lượt #{f['order']} ({f['batch']}): vm.dirty_bytes = {f['dirty_bytes']}, "
                   f"vm.dirty_ratio = {f['dirty_ratio']}" for lab, sys_, f in flagged]
+        lines.append("")
+    flagged = [(c["label"], c["system"], f) for c in s["cells"] for f in c.get("timing_flagged", [])]
+    if flagged:
+        lines += ["**Lượt bị loại vì máy chủ xóa tệp mốc thời gian** (dữ liệu đã truyền xong nhưng tệp mốc của "
+                  "một bên bị xóa: systemd-logind xóa tệp của user trong /dev/shm khi phiên đăng nhập cuối của user "
+                  "đóng; giữ trong dữ liệu thô, không tính)", ""]
+        lines += [f"- {lab} / {sys_}: lượt #{f['order']} ({f['batch']}, bắt đầu {f['started']}): mốc của sender "
+                  f"{'còn' if f['sender_marks'] else 'mất'}, của receiver {'còn' if f['receiver_marks'] else 'mất'}"
+                  for lab, sys_, f in flagged]
         lines.append("")
     flagged = [(c["label"], c["system"], f) for c in s["cells"] for f in c.get("power_flagged", [])]
     if flagged:

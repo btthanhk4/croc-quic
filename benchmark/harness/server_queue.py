@@ -38,6 +38,11 @@ held, so that none of them runs in the middle of a measurement. What was
 running is started again when the queue ends, however it ends short of
 SIGKILL. Stop the queue with `systemctl stop cq-queue`: systemd then stops
 the job too, and bench.py and campaign.sh clean up after themselves.
+
+The queue also makes BENCH_USER linger (loginctl enable-linger), and leaves
+it so: otherwise systemd-logind deletes the timing marks of the run being
+measured, which are BENCH_USER's files in /dev/shm, each time an SSH login of
+that user ends (bench.py, "Host events").
 """
 import datetime
 import fcntl
@@ -355,6 +360,9 @@ def run():
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     jobs = read_jobs()  # a malformed file fails now, not after hours of waiting
     log(f"queue start: {len(jobs)} jobs in {JOBS}")
+    lingers = subprocess.run(["loginctl", "enable-linger", USER], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL).returncode == 0
+    log(f"loginctl enable-linger {USER}: {'done' if lingers else 'FAILED'}")
     tries, waiting, wait_since, stopped = {}, None, None, False
     paused = load_paused()  # left stopped by a runner that did not finish
     try:

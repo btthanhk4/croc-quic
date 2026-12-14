@@ -17,3 +17,7 @@ powershell -ExecutionPolicy Bypass -File benchmark\harness\host-power-events.ps1
 ```
 
 `analyze.py` đọc mọi tệp ở đây, ghép các sự kiện thành khoảng chạy pin (từ 105 `false` tới 105 `true` kế tiếp) và khoảng standby (từ 506 tới 507 kế tiếp), rồi loại mọi lượt nằm trong, hoặc cách chưa tới 5 s, một khoảng như vậy. Các tệp chồng thời gian lên nhau cũng không sao: sự kiện trùng chỉ được tính một lần.
+
+## Máy lab AWS
+
+`logind-removeipc-20261214/` ghi lại một lỗi trên máy AWS. systemd-logind xóa các tệp mốc thời gian trong /dev/shm mỗi khi một phiên SSH của user đo kết thúc. `analyze.py` không đọc thư mục này. Lượt mất mốc được nhận ra từ chính `runs.jsonl`, vì `marks_sender` hoặc `marks_receiver` rỗng.

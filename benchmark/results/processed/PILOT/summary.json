@@ -1,7 +1,7 @@
 {
  "exp": "PILOT",
  "title": "Harness smoke test: 10 MiB at the default operating point",
- "generated": "2026-12-14T15:16:24+00:00",
+ "generated": "2026-12-14T15:51:32+00:00",
  "batches": [
   "20261214-145758"
  ],
@@ -37,6 +37,7 @@
    "repeats": 0,
    "clock_flagged": [],
    "writeback_flagged": [],
+   "timing_flagged": [],
    "power_flagged": [],
    "failures": [],
    "stats": {
@@ -378,6 +379,7 @@
    "repeats": 0,
    "clock_flagged": [],
    "writeback_flagged": [],
+   "timing_flagged": [],
    "power_flagged": [],
    "failures": [],
    "stats": {
@@ -719,6 +721,7 @@
    "repeats": 0,
    "clock_flagged": [],
    "writeback_flagged": [],
+   "timing_flagged": [],
    "power_flagged": [],
    "failures": [],
    "stats": {
@@ -1025,6 +1028,7 @@
    "repeats": 0,
    "clock_flagged": [],
    "writeback_flagged": [],
+   "timing_flagged": [],
    "power_flagged": [],
    "failures": [],
    "stats": {

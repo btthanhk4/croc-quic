@@ -105,6 +105,13 @@ Chi tiết và số đo trước/sau ở `docs/design/quic-params.md` §4.1.
 
 Sau lỗi thứ năm, lab chuyển sang máy EC2. Các biện pháp ở trên vẫn chạy ở đó, và kết quả của chúng vẫn được ghi theo từng lượt. Trên EC2, timesyncd không chạy, máy không cài HTCondor và không có pin, nên phần lớn các biện pháp này không còn việc gì để làm.
 
+Trên EC2 gặp thêm một lỗi.
+
+- **Lỗi:** mỗi khi một phiên SSH của user `ubuntu` kết thúc, systemd-logind xóa các tệp của user này trong /dev/shm, gồm cả tệp mốc thời gian của lượt đang chạy (`RemoveIPC=yes`, mặc định).
+- **Tác động:** 7 lượt đầu của batch E2 mất mốc. Chỉ một trong số đó là lượt đo.
+- **Cách sửa:** bật linger cho user này. Từ đó không còn lượt nào mất mốc. Harness giờ coi lượt mất mốc là lượt bị xáo trộn và chạy lại nó.
+- **Bằng chứng:** `benchmark/results/host/logind-removeipc-20261214/README.md`.
+
 ## 5. Kết quả theo giả thuyết
 
 *(Chờ số liệu chiến dịch. Mỗi giả thuyết sẽ có bảng median kèm CI 95%, chênh lệch Δ và kết luận theo quy tắc ở 4.3, cùng biểu đồ ở `benchmark/plots/`.)*

@@ -47,12 +47,19 @@ harness therefore puts back a writeback hold that is gone and, if the clock
 is more than 2 ms away from the host clock, waits until it has settled
 again (restore_holds; what it did is stored with the next run as
 "holds_restored"). A measured run that ends with the clock or the writeback
-hold disturbed is kept in runs.jsonl and repeated once at the end of the
-plan, under a new order number with "replaces" naming the run it repeats,
-up to REPLACEMENT_SHARE of the measured runs. analyze.py leaves the
-disturbed runs out, and also every run that overlaps a time when the host
-ran on battery or was in standby (Windows power events, saved under
-benchmark/results/host/).
+hold disturbed, or that moved its data but lost a side's timing marks, is
+kept in runs.jsonl and repeated once at the end of the plan, under a new
+order number with "replaces" naming the run it repeats, up to
+REPLACEMENT_SHARE of the measured runs. analyze.py leaves the disturbed runs
+out, and also every run that overlaps a time when the host ran on battery or
+was in standby (Windows power events, saved under benchmark/results/host/).
+
+The timing marks are lost when the host deletes them. On a server with
+systemd-logind, RemoveIPC=yes (the default) deletes every file of
+BENCH_USER in /dev/shm, RUN_TMP's marks among them, when BENCH_USER's last
+login session ends, e.g. when an SSH login of that user closes, unless the
+user lingers (loginctl enable-linger). The batch records whether the user
+lingers ("bench_user_linger").
 
 Clocks: the marks are CLOCK_MONOTONIC_RAW (src/benchtiming), and so are the
 harness's wall times. The batch holds the kernel clock still
@@ -488,10 +495,26 @@ def restore_holds():
     return done or None
 
 
+def user_lingers(user):
+    """Whether systemd-logind keeps user's files in /dev/shm after the user's
+    last login session ends: True when the user lingers (loginctl
+    enable-linger), None when logind does not run on this host."""
+    if not os.path.isdir("/run/systemd/users"):
+        return None
+    return os.path.exists(os.path.join("/var/lib/systemd/linger", user))
+
+
 def disturbed(res):
-    """The host-side reasons ("clock", "writeback") why a run does not
-    measure its nominal point; empty when there are none."""
-    return [name for name in ("clock", "writeback") if not (res.get(name) or {}).get("ok", True)]
+    """The host-side reasons why a run does not measure its nominal point;
+    empty when there are none: the clock was disturbed ("clock"), the
+    writeback hold was gone ("writeback"), or the run moved its data but one
+    side's timing marks are missing ("timing"), which happens when the host
+    deletes the marks file under RUN_TMP (module docstring, "Host
+    events")."""
+    reasons = [name for name in ("clock", "writeback") if not (res.get(name) or {}).get("ok", True)]
+    if res.get("success") and not (res.get("marks_sender") and res.get("marks_receiver")):
+        reasons.append("timing")
+    return reasons
 
 
 def is_measured(r):
@@ -937,6 +960,11 @@ def main():
 
     if os.geteuid() != 0:
         sys.exit("run as root (network namespaces, tc, systemd-run)")
+    linger = user_lingers(USER)
+    if linger is False:
+        print(f"warning: {USER} does not linger, so systemd-logind deletes the timing marks in {RUN_TMP} "
+              f"whenever {USER}'s last login session ends (the run is then repeated); "
+              f"run: loginctl enable-linger {USER}", file=sys.stderr, flush=True)
     if not lab.clock_state()["held"]:
         atexit.register(lab.clock_release)
     clock_hold = lab.clock_hold()
@@ -980,13 +1008,14 @@ def main():
     if resumed:
         segment = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                    "runs_done_before": len(done_orders), "environment": lab.environment(),
-                   "clock_hold": clock_hold, "writeback_hold": writeback_hold, "verification": {}}
+                   "clock_hold": clock_hold, "writeback_hold": writeback_hold,
+                   "bench_user_linger": linger, "verification": {}}
         meta.setdefault("resumed", []).append(segment)
         verification = segment["verification"]
     else:
         meta = {"config": cfg, "config_hash": chash, "batch": stamp, "environment": lab.environment(),
-                "clock_hold": clock_hold, "writeback_hold": writeback_hold, "binaries": binaries,
-                "order_seed": cfg["seed"], "verification": {}}
+                "clock_hold": clock_hold, "writeback_hold": writeback_hold, "bench_user_linger": linger,
+                "binaries": binaries, "order_seed": cfg["seed"], "verification": {}}
         verification = meta["verification"]
     current = None
     quarters = {}

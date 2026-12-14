@@ -43,6 +43,10 @@ Thư mục này chứa đủ thứ để đo lại từ đầu: cấu hình thí
   - Ubuntu 26.04.1 trên EC2 m7i-flex.large (kernel 7.0, 2 vCPU là hai luồng của cùng một nhân, 7,6 GiB RAM): nơi chạy chiến dịch.
 - `iproute2` (ip, tc với netem), `systemd-run`, `setpriv`, `iperf3`, `ping`, `openssl`, `nft`, `tcpdump`, `ss`, Python 3 (thư viện chuẩn).
 - Go 1.27.5 để build. `analysis/plots.py` cần thêm matplotlib.
+- Trên máy có systemd-logind, user chạy croc (`BENCH_USER`) phải được linger: `sudo loginctl enable-linger <user>`.
+  - Nếu không, mỗi khi phiên đăng nhập cuối cùng của user đó kết thúc (ví dụ một lần SSH vào xem tiến độ), logind xóa các tệp của user trong /dev/shm, gồm cả mốc thời gian của lượt đang chạy (`RemoveIPC=yes`, mặc định).
+  - `bench.py` cảnh báo khi user không được linger. Hàng đợi `cq-queue` tự bật linger.
+  - Bằng chứng ở `results/host/logind-removeipc-20261214/README.md`.
 - Bản gốc croc v11.7.2 đặt cạnh repo này (`../croc-v11.7.2`) và đã áp `baseline-patch/`.
 
 ## Chạy
@@ -137,7 +141,7 @@ Mỗi mục dưới đây sửa một lỗi đo đã gặp. Bằng chứng ở `
 - **Giới hạn ghi đĩa:** `lab.py writeback-hold` giữ `vm.dirty_ratio`/`vm.dirty_background_ratio` ở mặc định của kernel trong suốt batch. Với `vm.dirty_bytes` mà HTCondor đặt trên máy đo, mỗi nút 2 GiB chỉ giữ được khoảng 18 MB trang bẩn. Mỗi lượt ghi giới hạn còn được giữ hay không (`writeback`).
 - **Log trên tmpfs:** stdout/stderr, mốc đo và profile của mỗi lượt nằm ở `/dev/shm/croc-bench-run` (`BENCH_RUN_TMP`), cũng là thư mục làm việc của croc. Thanh tiến trình của cả hai bản croc gọi fsync sau mỗi lần vẽ khi stderr là tệp; trên ext4, việc này làm cả hai bên đứng hình.
 - **Trước mỗi lượt:** đặt lại giới hạn ghi đĩa nếu nó đã bị ghi đè, và chờ đồng hồ ổn định lại nếu nó lệch đồng hồ Windows quá 2 ms (`holds_restored`).
-- **Lượt bị xáo trộn:** lượt đo kết thúc khi đồng hồ hoặc giới hạn ghi đĩa không còn được giữ thì được chạy lại ở cuối kế hoạch, với số thứ tự mới và trường `replaces` trỏ về lượt gốc. Mỗi batch chạy lại tối đa 25% số lượt đo.
+- **Lượt bị xáo trộn:** lượt đo được chạy lại ở cuối kế hoạch khi nó kết thúc lúc đồng hồ hoặc giới hạn ghi đĩa không còn được giữ, hoặc khi nó truyền xong dữ liệu nhưng mất tệp mốc thời gian của một bên. Lượt chạy lại có số thứ tự mới, và trường `replaces` trỏ về lượt gốc. Mỗi batch chạy lại tối đa 25% số lượt đo.
 - **Sự kiện nguồn điện:** sau mỗi phiên đo, xuất nhật ký nguồn của Windows bằng `host-power-events.ps1`. `analyze.py` loại các lượt nằm trong, hoặc cách chưa tới 5 s, một khoảng chạy pin hay standby.
 - **Page cache (chỉ trong WSL2):** trước mỗi lượt, harness xả page cache (`lab.drop_page_cache`; trường `page_cache_drop` của lượt). Page cache của máy ảo WSL là bộ nhớ Windows đã commit cho máy ảo, và lượt 5 GiB của `AC-6-lab` đã làm máy Windows hết bộ nhớ. Trên máy Linux thật thì không xả, và `page_cache_drop` là null. Ở cả hai nơi, tệp dữ liệu được bỏ khỏi page cache khi tạo và khi băm (`bench.evict`).
 

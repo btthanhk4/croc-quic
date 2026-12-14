@@ -1,6 +1,6 @@
 # PILOT — Harness smoke test: 10 MiB at the default operating point
 
-*Sinh tự động bởi `benchmark/analysis/analyze.py` lúc 2026-12-14T15:16:24+00:00 từ batch 20261214-145758. Không sửa tay: chạy lại `make analyze`.*
+*Sinh tự động bởi `benchmark/analysis/analyze.py` lúc 2026-12-14T15:51:32+00:00 từ batch 20261214-145758. Không sửa tay: chạy lại `make analyze`.*
 
 Trung vị kèm khoảng tin cậy 95% bootstrap của trung vị (10 000 lần lấy mẫu lại). Lượt khởi động và lượt đo CPU profile không tính. Lượt lỗi được đếm nhưng không vào thống kê. Lượt bị máy chủ làm xáo trộn (đồng hồ, cấu hình ghi đĩa, nguồn điện) không tính vào cột thành công/đo và được liệt kê dưới bảng.
 

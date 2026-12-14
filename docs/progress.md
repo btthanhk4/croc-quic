@@ -71,6 +71,7 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 | Máy Windows vào Modern Standby và chạy pin giữa batch (11:15:54–12:06:19Z). Khi thức dậy, HTCondor ghi đè lại giới hạn ghi đĩa | `host/power-events-20261214T070000Z-20261214T122000Z.json`; `invalid/README.md`, mục *Modern Standby và chạy pin* | trước mỗi lượt, `bench.py` kiểm và đặt lại giới hạn ghi đĩa, chờ đồng hồ ổn định lại; lượt bị xáo trộn được chạy lại (tối đa 25% số lượt đo); `analyze.py` loại lượt nằm trong hoặc cách chưa tới 5 s một khoảng chạy pin hay standby |
 | Receiver thỉnh thoảng đứng hình khi ghi tệp (lần chờ chunk tới 5,8 s): luồng ghi chờ khóa inode, hoặc đĩa VHDX khựng | `docs/design/quic-params.md` §4.1 (d); `diag/20261214T122555Z-stallprobe2`, `diag/20261214T123334Z-stalltest-longrelay` | không sửa được trong lab; giữ làm giới hạn đã biết (mục *Giới hạn đo đã biết*) |
 | Page cache của máy ảo WSL là bộ nhớ commit của Windows. Lượt AC-6-lab 5 GiB đẩy máy Windows hết bộ nhớ commit; máy ảo dừng lúc 13:42:41Z, 4 giây sau khi Windows báo hết bộ nhớ ảo. Sau khi khởi động lại, ổ gốc của WSL chuyển sang chỉ đọc (`emergency_ro`) | `invalid/AC-6-lab-20261214T133218Z-host-memory/` (`host-events.json`, `host-memory-reclaim-test.txt`); `invalid/README.md`, mục *Bộ nhớ của máy Windows* | harness xả page cache trước mỗi lượt và bỏ trang của tệp dữ liệu sau khi tạo hoặc băm (`lab.drop_page_cache`, `bench.evict`); lab chuyển sang máy Linux trên AWS |
+| Trên máy AWS, mỗi khi một phiên SSH của user `ubuntu` kết thúc, systemd-logind (`RemoveIPC=yes`, mặc định) xóa các tệp của user này trong /dev/shm, gồm cả tệp mốc thời gian của lượt đang chạy. 7 lượt đầu của batch E2 mất mốc: 6 warm-up và lượt đo #27 | `results/host/logind-removeipc-20261214/` (nhật ký logind, đối chiếu từng lần dọn với từng lượt) | `loginctl enable-linger ubuntu` lúc 15:39:35Z, từ đó không lượt nào mất mốc; `bench.py` coi lượt mất mốc là lượt bị xáo trộn và chạy lại nó, cảnh báo khi user không linger; `cq-queue` bật linger khi khởi động; `analyze.py` loại lượt mất mốc khỏi mọi chỉ số |
 
 **Đồng hồ WSL2.** Bằng chứng đầy đủ ở `benchmark/results/clock/README.md` và `diagnosis-20261214.txt`.
 
@@ -244,6 +245,11 @@ Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu 
 
   Việc nào đã có kết quả đầy đủ trên máy này thì được bỏ qua. Với thí nghiệm, phép thử giống `bench.py --resume`: batch mới nhất phải do đúng binary và cấu hình hiện tại tạo ra và đủ mọi lượt. Khi driver còn chạy, hàng đợi chỉ chờ. Khi driver xong, hàng đợi kiểm lại từng việc và chạy những việc còn thiếu, ở đây là AC-2…AC-5 trên máy AWS. Nếu máy khởi động lại giữa chừng, hàng đợi tự chạy tiếp, và batch dở dang được `bench.py --resume` chạy tiếp. Xem tiến độ bằng `sudo cq-queue status`; log ở `/root/logs/queue.log`.
 - Snap của máy (`amazon-ssm-agent`) tự cập nhật theo lịch 4 lần/ngày. Lần kế tiếp đang chờ tới 15:37Z, tức là ngay trong E2. Lúc 15:28:31Z, auto-refresh được hoãn 30 giờ (`snap refresh --hold=30h`, ghi vào `driver.log`). Hàng đợi hoãn tiếp khi nó chạy việc, và bỏ hoãn khi xong.
+- Lúc 15:39:35Z, user `ubuntu` được bật linger (`loginctl enable-linger ubuntu`, ghi vào `driver.log`), vì systemd-logind xóa tệp mốc thời gian trong /dev/shm mỗi khi một phiên SSH của user này kết thúc (bảng lỗi ở mục P3).
+  - Batch E2 đang chạy dùng `bench.py` cũ, nên lượt đo #27 bị mất mốc chưa được chạy lại.
+  - Checkout trên máy đã được cập nhật lên `bench.py` mới, nên từ E5 trở đi lượt mất mốc tự được chạy lại.
+  - Khi driver xong, hàng đợi thấy E2 còn một lượt cần chạy lại và chạy tiếp batch đó bằng `bench.py --resume`. Lượt mới mang `replaces: 27`.
+  - Ngoài hàm `disturbed()`, lời cảnh báo linger và trường `bench_user_linger` trong batch.json, `bench.py` mới giống hệt bản cũ.
 
 `campaign.sh` giữ đồng hồ và giới hạn ghi đĩa cho cả chiến dịch, rồi trả lại khi kết thúc.
 
