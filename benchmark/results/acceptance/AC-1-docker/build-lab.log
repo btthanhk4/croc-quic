@@ -1,0 +1,70 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.50kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+#2 DONE 0.0s
+
+#3 docker-image://docker.io/docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+#3 resolve docker.io/docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 0.0s done
+#3 CACHED
+
+#4 [internal] load metadata for docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#4 DONE 0.0s
+
+#5 [internal] load metadata for docker.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+#5 DONE 0.0s
+
+#6 [internal] load .dockerignore
+#6 transferring context: 165B done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 19.30kB 0.0s done
+#7 DONE 0.0s
+
+#8 [lab 1/4] FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#8 resolve docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#8 resolve docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc 0.0s done
+#8 DONE 0.0s
+
+#9 [builder 1/6] FROM docker.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+#9 resolve docker.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 0.0s done
+#9 DONE 0.0s
+
+#10 [lab 3/4] COPY --from=builder /out/croc /croc
+#10 CACHED
+
+#11 [builder 4/6] RUN go mod download && go mod verify
+#11 CACHED
+
+#12 [lab 2/4] RUN apk add --no-cache iproute2 openssl
+#12 CACHED
+
+#13 [builder 2/6] WORKDIR /src
+#13 CACHED
+
+#14 [builder 3/6] COPY go.mod go.sum ./
+#14 CACHED
+
+#15 [builder 5/6] COPY . .
+#15 CACHED
+
+#16 [builder 6/6] RUN if [ -n "" ]; then export GOARM=""; fi     && CGO_ENABLED=0 GOOS="linux" GOARCH="amd64"        go build -buildvcs=false -trimpath -tags netgo,osusergo        -ldflags="-s -w -buildid=" -o /out/croc .
+#16 CACHED
+
+#17 [lab 4/4] COPY --chmod=0755 croc-entrypoint.sh /croc-entrypoint.sh
+#17 CACHED
+
+#18 exporting to image
+#18 exporting layers done
+#18 exporting manifest sha256:653e1e4fa314451358a5fc039597076b15e32114dcdacb9e9d25555277d455b5 0.0s done
+#18 exporting config sha256:fd9029010370813d810cd61182b84f892efcf424b425723381143085fe948698 0.0s done
+#18 exporting attestation manifest sha256:ab27d74426881d93e8fc3db235a61a8ed9737ad2d31cd77cbb34508b61009bb0 0.0s done
+#18 exporting manifest list sha256:c7d57411105453dd7f7eaff638a6a87682702966f479655cfcbf7ed7ba870807
+#18 exporting manifest list sha256:c7d57411105453dd7f7eaff638a6a87682702966f479655cfcbf7ed7ba870807 0.0s done
+#18 naming to docker.io/library/croc-quic:lab done
+#18 unpacking to docker.io/library/croc-quic:lab 0.1s done
+#18 DONE 0.3s

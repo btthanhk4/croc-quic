@@ -1,0 +1,32 @@
+== 2026-12-14T15:05:37Z commit 5b57f015c8b8f2cf208b45fcca7d6733895cca86
+docker server 29.1.3, client 29.1.3
+github.com/docker/buildx 0.30.1 0.30.1-0ubuntu1
+Docker Compose version 2.40.3+ds1-0ubuntu1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+ARG GO_IMAGE=golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+ARG RUNTIME_IMAGE=alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+== 15:05:37 build, default target (relay), no cache
+build relay rc=0
+relay image sha256:ec4f3803533ecc632c9adc66e633c1083f7b9b0f92e1bc3490fd958493dc1f61 size=8667913
+== 15:06:13 build, target lab
+build lab rc=0
+lab image sha256:c7d57411105453dd7f7eaff638a6a87682702966f479655cfcbf7ed7ba870807 size=10279783
+#12 [builder 4/6] RUN go mod download && go mod verify
+#12 5.808 all modules verified
+== binary in the relay image
+croc version 11.7.2
+4e868e5ca0439438d10b3438179d594d85e08c2a43e83f640337375cca822536  /croc in croc-quic:relay
+== 15:06:14 relay container: start, port and fingerprint, healthcheck
+health after ~8 s: healthy
+[info]	2026/12/14 15:06:15 starting croc relay version 11.7.2
+No --tls-cert given: generated a self-signed certificate for this run; its fingerprint changes every time the relay starts.
+croc-quic relay listening on udp port 9009
+certificate SHA-256: 4c357b33dc102272f171f9b7e55a6018106b0433c22f233aab322d0e7f101219
+[info]	2026/12/14 15:06:15 starting QUIC relay on udp :9009 (ALPN croc-quic/1, certificate SHA-256 4C:35:7B:33:DC:10:22:72:F1:71:F9:B7:E5:5A:60:18:10:6B:04:33:C2:2F:23:3A:AB:32:2D:0E:7F:10:12:19)
+uid=65534(nobody) gid=65534(nobody) groups=65534(nobody)
+== 15:06:21 docker compose: 20 MiB, sender -> relay -> receiver
+compose up rc=0
+receiver exit=0 sender exit=0
+sender sha256:   6676df5066476ea64f51b87ae0050d4f7030cd11e1760e314db8751a573d903a
+receiver sha256: 6676df5066476ea64f51b87ae0050d4f7030cd11e1760e314db8751a573d903a
+== 2026-12-14T15:06:29Z done

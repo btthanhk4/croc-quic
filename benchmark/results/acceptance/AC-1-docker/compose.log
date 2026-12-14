@@ -1,0 +1,44 @@
+--- certs
+subject=CN=croc-quic lab relay
+X509v3 Subject Alternative Name: 
+    IP Address:10.10.1.2, IP Address:10.10.2.2
+--- relay
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+[info]	2026/12/14 15:06:22 starting croc relay version 11.7.2
+croc-quic relay listening on udp port 9009
+certificate SHA-256: fc2056ca2323962d6395c0ac5b3c48d1e23b41e67e721c19d294ad9f95336715
+[info]	2026/12/14 15:06:22 starting QUIC relay on udp :9009 (ALPN croc-quic/1, certificate SHA-256 FC:20:56:CA:23:23:96:2D:63:95:C0:AC:5B:3C:48:D1:E2:3B:41:E6:7E:72:1C:19:D2:94:AD:9F:95:33:67:15)
+--- receiver
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+connecting...waiting for sender...authenticating code...opening transfer channels...waiting for file list...                            Receiving 'demo.bin' (20.0 MB) 
+
+Receiving (<-10.10.1.3)
+ demo.bin   0% |                    | ( 0 B/21 MB) [0s:0s]                                                           demo.bin  61% |████████████        | (13/21 MB, 128 MB/s) [0s:0s]                                                                   demo.bin 100% |████████████████████| (21/21 MB, 138 MB/s)
+6676df5066476ea64f51b87ae0050d4f7030cd11e1760e314db8751a573d903a  /tmp/recv/demo.bin
+--- sender
+6676df5066476ea64f51b87ae0050d4f7030cd11e1760e314db8751a573d903a  /tmp/demo.bin
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+On the other computer, run:
+  croc --relay 10.10.1.2:9009 --pass compose-relay-pass --ca-cert /certs/ca.pem compose-demo-code-4821
+                                 Sending 0 files (20.0 MB)                                 Sending 'demo.bin' (20.0 MB)
+
+Sending (->10.10.2.3)
+demo.bin   0% |                    | ( 0 B/21 MB) [0s:0s]                                                         demo.bin  66% |█████████████       | (14/21 MB, 138 MB/s) [0s:0s]                                                                 demo.bin 100% |████████████████████| (21/21 MB, 140 MB/s)
