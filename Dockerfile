@@ -1,11 +1,15 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # croc-quic relay image: one UDP port, nothing else. Clients run the croc
 # binary itself (see README.md).
 #
 # Pinned for a reproducible build (spec N-2): the Go toolchain and the base
-# image by tag and digest below, every Go module by go.sum (go mod verify).
-ARG GO_IMAGE=golang:1.27.4-alpine
-ARG RUNTIME_IMAGE=alpine:3
+# image by tag and digest below, as is the Dockerfile frontend in the syntax
+# line (digests read with `docker image inspect` on
+# 14/12/2026; go1.27.5 is the toolchain of the benchmarked binaries), every
+# Go module by go.sum (go mod verify). The lab target's apk packages are not
+# pinned.
+ARG GO_IMAGE=golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+ARG RUNTIME_IMAGE=alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS builder
 WORKDIR /src
