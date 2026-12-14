@@ -1,0 +1,61 @@
+# Does memory freed inside the WSL VM go back to Windows? (14/12, after the VM restart at 13:43:08Z)
+#
+# WSL side (root): read 2 GiB of the 5 GiB dataset into the page cache, wait 20 s, sync and
+# drop the clean page cache (vm.drop_caches = 1), wait 40 s. Script and output below.
+# Windows side: a PowerShell loop sampled the vmmemWSL process and the host's commit charge
+# (Win32_PerfFormattedData_PerfOS_Memory.CommittedBytes) every ~6 s; its console output is
+# copied here unchanged.
+
+## Windows samples (UTC)
+13:45:57 vmmemWSL priv MB 60  WS MB 60  committed GB 31.9
+13:46:03 vmmemWSL priv MB 2902  WS MB 2811  committed GB 35.1
+13:46:09 vmmemWSL priv MB 4161  WS MB 4067  committed GB 35.6
+13:46:15 vmmemWSL priv MB 4161  WS MB 4065  committed GB 35.7
+13:46:21 vmmemWSL priv MB 4161  WS MB 4057  committed GB 35.6
+13:46:27 vmmemWSL priv MB 3922  WS MB 3184  committed GB 34.7
+13:46:33 vmmemWSL priv MB 3222  WS MB 1431  committed GB 34.7
+13:46:39 vmmemWSL priv MB 3222  WS MB 908  committed GB 34.7
+13:46:45 vmmemWSL priv MB 3222  WS MB 908  committed GB 34.7
+13:46:51 vmmemWSL priv MB 3222  WS MB 908  committed GB 34.8
+13:46:57 vmmemWSL priv MB 3222  WS MB 908  committed GB 32.8
+13:47:03 vmmemWSL priv MB 942  WS MB 908  committed GB 32.5
+13:47:09 vmmemWSL priv MB 943  WS MB 907  committed GB 32.5
+13:47:15 vmmemWSL priv MB 943  WS MB 906  committed GB 32.4
+
+## WSL script
+#!/bin/bash
+# Does memory freed inside the WSL VM go back to Windows? Read 2 GiB of a
+# dataset into the page cache, then drop clean caches. Windows-side numbers
+# are read by the caller.
+dmesg | grep -iE "balloon|page report|hv_balloon" | head -5
+cat /sys/module/page_reporting/parameters/page_reporting_order 2>/dev/null && echo "(page_reporting_order)"
+free -m | head -2
+echo "phase=read $(date -u +%T)"
+head -c 2147483648 /home/thanhbt/cqbench/data/seed424242/5GiB.bin > /dev/null
+free -m | head -2
+sleep 20
+echo "phase=drop $(date -u +%T)"
+sync; echo 1 > /proc/sys/vm/drop_caches
+free -m | head -2
+sleep 40
+echo "phase=end $(date -u +%T)"
+free -m | head -2
+
+## WSL output
+[    0.313808] hv_vmbus: registering driver hv_balloon
+[    0.330451] hv_balloon: Using Dynamic Memory protocol version 2.0
+[    0.332040] Free page reporting enabled
+[    0.332811] hv_balloon: Cold memory discard hint enabled with order 5
+5
+(page_reporting_order)
+               total        used        free      shared  buff/cache   available
+Mem:           11825         580       10105           4        1308       11245
+phase=read 13:46:01
+               total        used        free      shared  buff/cache   available
+Mem:           11825         573        8049           4        3372       11251
+phase=drop 13:46:23
+               total        used        free      shared  buff/cache   available
+Mem:           11825         509       11328           4         156       11316
+phase=end 13:47:03
+               total        used        free      shared  buff/cache   available
+Mem:           11825         502       11336           4         155       11323

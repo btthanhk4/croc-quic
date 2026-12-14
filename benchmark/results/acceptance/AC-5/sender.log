@@ -1,0 +1,11 @@
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+                                 Sending 0 files (20.0 MB)                                 Sending '20MiB.bin' (20.0 MB)
+On the other computer, run:
+  croc --relay 10.10.1.2:9009 --pass bench-relay-pass --ca-cert /home/thanhbt/cqbench/certs/ca.pem 9137-accept-1797254590-check
+relay connection failed: could not connect to 10.10.1.2:9009: 10.10.1.2:9009: comm.NewConnection failed: no QUIC response from relay 10.10.1.2:9009 over UDP before the deadline (croc-quic does not fall back to TCP): context deadline exceeded

@@ -1,0 +1,11 @@
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+[info]	2026/12/14 07:12:05 starting croc relay version 11.7.2
+croc-quic relay listening on udp port 9009
+certificate SHA-256: 64b822ea3aefcd9a3350b63f589da3e3bb1afa0085c7868744bc2193dbff6eb9
+[info]	2026/12/14 07:12:05 starting QUIC relay on udp :9009 (ALPN croc-quic/1, certificate SHA-256 64:B8:22:EA:3A:EF:CD:9A:33:50:B6:3F:58:9D:A3:E3:BB:1A:FA:00:85:C7:86:87:44:BC:21:93:DB:FF:6E:B9)

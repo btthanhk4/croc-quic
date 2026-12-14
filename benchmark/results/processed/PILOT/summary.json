@@ -1,0 +1,1122 @@
+{
+ "exp": "PILOT",
+ "title": "Harness smoke test: 10 MiB at the default operating point",
+ "generated": "2026-12-14T07:32:42+00:00",
+ "batches": [
+  "20261214-070633"
+ ],
+ "method": {
+  "resamples": 10000,
+  "seed_base": 20261214,
+  "ci": "percentile bootstrap, 95%",
+  "different_if": "CI of median difference excludes 0 and |Δ| >= 5.0% of A's median",
+  "mann_whitney": "two-sided, normal approximation, tie + continuity corrected (reference only)"
+ },
+ "notes": [],
+ "cells": [
+  {
+   "label": "10MiB",
+   "system": "baseline",
+   "point": {
+    "workload": "10MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+   },
+   "warmups": 1,
+   "profiled": 0,
+   "measured": 2,
+   "success": 2,
+   "failures": [],
+   "stats": {
+    "cpu_s_per_gib_receiver": {
+     "n": 2,
+     "median": 17.37728,
+     "mean": 17.37728,
+     "sd": 0.37652021884621506,
+     "min": 17.11104,
+     "max": 17.643520000000002,
+     "median_ci95": [
+      17.11104,
+      17.643520000000002
+     ]
+    },
+    "cpu_s_per_gib_relay": {
+     "n": 2,
+     "median": 3.072,
+     "mean": 3.072,
+     "sd": 0.0,
+     "min": 3.072,
+     "max": 3.072,
+     "median_ci95": [
+      3.072,
+      3.072
+     ]
+    },
+    "cpu_s_per_gib_sender": {
+     "n": 2,
+     "median": 6.640639999999999,
+     "mean": 6.640639999999999,
+     "sd": 1.3395430862797957,
+     "min": 5.69344,
+     "max": 7.58784,
+     "median_ci95": [
+      5.69344,
+      7.58784
+     ]
+    },
+    "cpu_s_per_gib_total": {
+     "n": 2,
+     "median": 27.08992,
+     "mean": 27.08992,
+     "sd": 0.9630228674335812,
+     "min": 26.40896,
+     "max": 27.77088,
+     "median_ci95": [
+      26.40896,
+      27.77088
+     ]
+    },
+    "goodput_data_mbit": {
+     "n": 2,
+     "median": 95.327,
+     "mean": 95.327,
+     "sd": 0.011313708498978491,
+     "min": 95.319,
+     "max": 95.335,
+     "median_ci95": [
+      95.319,
+      95.335
+     ]
+    },
+    "goodput_total_mbit": {
+     "n": 2,
+     "median": 73.086,
+     "mean": 73.086,
+     "sd": 0.7495331880577419,
+     "min": 72.556,
+     "max": 73.616,
+     "median_ci95": [
+      72.556,
+      73.616
+     ]
+    },
+    "peak_rss_mib_receiver": {
+     "n": 2,
+     "median": 26.787109375,
+     "mean": 26.787109375,
+     "sd": 0.0027621358640099515,
+     "min": 26.78515625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.78515625,
+      26.7890625
+     ]
+    },
+    "peak_rss_mib_relay": {
+     "n": 2,
+     "median": 25.712890625,
+     "mean": 25.712890625,
+     "sd": 0.1021990269683682,
+     "min": 25.640625,
+     "max": 25.78515625
+    },
+    "peak_rss_mib_sender": {
+     "n": 2,
+     "median": 26.787109375,
+     "mean": 26.787109375,
+     "sd": 0.0027621358640099515,
+     "min": 26.78515625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.78515625,
+      26.7890625
+     ]
+    },
+    "t_data_ms": {
+     "n": 2,
+     "median": 879.9865,
+     "mean": 879.9865,
+     "sd": 0.10394469683437618,
+     "min": 879.913,
+     "max": 880.06,
+     "median_ci95": [
+      879.913,
+      880.06
+     ]
+    },
+    "t_first_byte_ms": {
+     "n": 2,
+     "median": 244.905,
+     "mean": 244.905,
+     "sd": 12.116981802412695,
+     "min": 236.337,
+     "max": 253.473,
+     "median_ci95": [
+      236.337,
+      253.473
+     ]
+    },
+    "t_paired_ms": {
+     "n": 2,
+     "median": 91.77199999999999,
+     "mean": 91.77199999999999,
+     "sd": 5.115210455103481,
+     "min": 88.155,
+     "max": 95.389,
+     "median_ci95": [
+      88.155,
+      95.389
+     ]
+    },
+    "t_setup_ms": {
+     "n": 2,
+     "median": 147.095,
+     "mean": 147.095,
+     "sd": 12.273959507836095,
+     "min": 138.416,
+     "max": 155.774,
+     "median_ci95": [
+      138.416,
+      155.774
+     ]
+    },
+    "t_total_ms": {
+     "n": 2,
+     "median": 1147.8345,
+     "mean": 1147.8345,
+     "sd": 11.778277654224269,
+     "min": 1139.506,
+     "max": 1156.163,
+     "median_ci95": [
+      1139.506,
+      1156.163
+     ]
+    },
+    "t_transport_handshake_ms": {
+     "n": 2,
+     "median": 10.411999999999999,
+     "mean": 10.411999999999999,
+     "sd": 0.10748023074035469,
+     "min": 10.336,
+     "max": 10.488,
+     "median_ci95": [
+      10.336,
+      10.488
+     ]
+    }
+   }
+  },
+  {
+   "label": "10MiB",
+   "system": "quic",
+   "point": {
+    "workload": "10MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+   },
+   "warmups": 1,
+   "profiled": 0,
+   "measured": 2,
+   "success": 2,
+   "failures": [],
+   "stats": {
+    "cpu_s_per_gib_receiver": {
+     "n": 2,
+     "median": 19.087359999999997,
+     "mean": 19.087359999999997,
+     "sd": 2.070861203654169,
+     "min": 17.62304,
+     "max": 20.551679999999998,
+     "median_ci95": [
+      17.62304,
+      20.551679999999998
+     ]
+    },
+    "cpu_s_per_gib_relay": {
+     "n": 2,
+     "median": 24.576,
+     "mean": 24.576,
+     "sd": 1.4481546878700506,
+     "min": 23.552,
+     "max": 25.6,
+     "median_ci95": [
+      23.552,
+      25.6
+     ]
+    },
+    "cpu_s_per_gib_sender": {
+     "n": 2,
+     "median": 18.7648,
+     "mean": 18.7648,
+     "sd": 0.774762758010475,
+     "min": 18.21696,
+     "max": 19.31264,
+     "median_ci95": [
+      18.21696,
+      19.31264
+     ]
+    },
+    "cpu_s_per_gib_total": {
+     "n": 2,
+     "median": 62.42816,
+     "mean": 62.42816,
+     "sd": 2.7442531335137446,
+     "min": 60.48768,
+     "max": 64.36864,
+     "median_ci95": [
+      60.48768,
+      64.36864
+     ]
+    },
+    "goodput_data_mbit": {
+     "n": 2,
+     "median": 95.47200000000001,
+     "mean": 95.47200000000001,
+     "sd": 0.222031529292581,
+     "min": 95.315,
+     "max": 95.629,
+     "median_ci95": [
+      95.315,
+      95.629
+     ]
+    },
+    "goodput_total_mbit": {
+     "n": 2,
+     "median": 75.90350000000001,
+     "mean": 75.90350000000001,
+     "sd": 0.863377379828767,
+     "min": 75.293,
+     "max": 76.514,
+     "median_ci95": [
+      75.293,
+      76.514
+     ]
+    },
+    "peak_rss_mib_receiver": {
+     "n": 2,
+     "median": 26.7890625,
+     "mean": 26.7890625,
+     "sd": 0.0,
+     "min": 26.7890625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.7890625,
+      26.7890625
+     ]
+    },
+    "peak_rss_mib_relay": {
+     "n": 2,
+     "median": 22.724609375,
+     "mean": 22.724609375,
+     "sd": 0.013810679320049757,
+     "min": 22.71484375,
+     "max": 22.734375
+    },
+    "peak_rss_mib_sender": {
+     "n": 2,
+     "median": 26.7890625,
+     "mean": 26.7890625,
+     "sd": 0.0,
+     "min": 26.7890625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.7890625,
+      26.7890625
+     ]
+    },
+    "t_data_ms": {
+     "n": 2,
+     "median": 878.6475,
+     "mean": 878.6475,
+     "sd": 2.0442457044102826,
+     "min": 877.202,
+     "max": 880.093,
+     "median_ci95": [
+      877.202,
+      880.093
+     ]
+    },
+    "t_first_byte_ms": {
+     "n": 2,
+     "median": 202.38600000000002,
+     "mean": 202.38600000000002,
+     "sd": 15.123599836017883,
+     "min": 191.692,
+     "max": 213.08,
+     "median_ci95": [
+      191.692,
+      213.08
+     ]
+    },
+    "t_paired_ms": {
+     "n": 2,
+     "median": 53.355999999999995,
+     "mean": 53.355999999999995,
+     "sd": 6.356889962867064,
+     "min": 48.861,
+     "max": 57.851,
+     "median_ci95": [
+      48.861,
+      57.851
+     ]
+    },
+    "t_setup_ms": {
+     "n": 2,
+     "median": 104.769,
+     "mean": 104.769,
+     "sd": 8.216580797387676,
+     "min": 98.959,
+     "max": 110.579,
+     "median_ci95": [
+      98.959,
+      110.579
+     ]
+    },
+    "t_total_ms": {
+     "n": 2,
+     "median": 1105.243,
+     "mean": 1105.243,
+     "sd": 12.568115928809776,
+     "min": 1096.356,
+     "max": 1114.13,
+     "median_ci95": [
+      1096.356,
+      1114.13
+     ]
+    },
+    "t_transport_handshake_ms": {
+     "n": 2,
+     "median": 17.538,
+     "mean": 17.538,
+     "sd": 1.9445436482630056,
+     "min": 16.163,
+     "max": 18.913,
+     "median_ci95": [
+      16.163,
+      18.913
+     ]
+    }
+   }
+  },
+  {
+   "label": "10x1MiB",
+   "system": "baseline",
+   "point": {
+    "workload": "10x1MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+   },
+   "warmups": 1,
+   "profiled": 0,
+   "measured": 2,
+   "success": 2,
+   "failures": [],
+   "stats": {
+    "cpu_s_per_gib_receiver": {
+     "n": 2,
+     "median": 16.18944,
+     "mean": 16.18944,
+     "sd": 0.8978559064794305,
+     "min": 15.55456,
+     "max": 16.82432,
+     "median_ci95": [
+      15.55456,
+      16.82432
+     ]
+    },
+    "cpu_s_per_gib_relay": {
+     "n": 2,
+     "median": 2.048,
+     "mean": 2.048,
+     "sd": 0.0,
+     "min": 2.048,
+     "max": 2.048,
+     "median_ci95": [
+      2.048,
+      2.048
+     ]
+    },
+    "cpu_s_per_gib_sender": {
+     "n": 2,
+     "median": 6.4870399999999995,
+     "mean": 6.4870399999999995,
+     "sd": 0.20998242974115738,
+     "min": 6.338559999999999,
+     "max": 6.63552,
+     "median_ci95": [
+      6.338559999999999,
+      6.63552
+     ]
+    },
+    "cpu_s_per_gib_total": {
+     "n": 2,
+     "median": 24.72448,
+     "mean": 24.72448,
+     "sd": 1.107838336220588,
+     "min": 23.941119999999998,
+     "max": 25.507839999999998,
+     "median_ci95": [
+      23.941119999999998,
+      25.507839999999998
+     ]
+    },
+    "goodput_total_mbit": {
+     "n": 2,
+     "median": 68.053,
+     "mean": 68.053,
+     "sd": 0.9984347750354094,
+     "min": 67.347,
+     "max": 68.759,
+     "median_ci95": [
+      67.347,
+      68.759
+     ]
+    },
+    "peak_rss_mib_receiver": {
+     "n": 2,
+     "median": 26.7890625,
+     "mean": 26.7890625,
+     "sd": 0.0,
+     "min": 26.7890625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.7890625,
+      26.7890625
+     ]
+    },
+    "peak_rss_mib_relay": {
+     "n": 2,
+     "median": 25.802734375,
+     "mean": 25.802734375,
+     "sd": 0.1077232986963881,
+     "min": 25.7265625,
+     "max": 25.87890625
+    },
+    "peak_rss_mib_sender": {
+     "n": 2,
+     "median": 26.7890625,
+     "mean": 26.7890625,
+     "sd": 0.0,
+     "min": 26.7890625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.7890625,
+      26.7890625
+     ]
+    },
+    "t_first_byte_ms": {
+     "n": 2,
+     "median": 266.08950000000004,
+     "mean": 266.08950000000004,
+     "sd": 1.361180553784112,
+     "min": 265.127,
+     "max": 267.052,
+     "median_ci95": [
+      265.127,
+      267.052
+     ]
+    },
+    "t_paired_ms": {
+     "n": 2,
+     "median": 89.469,
+     "mean": 89.469,
+     "sd": 1.91201673632842,
+     "min": 88.117,
+     "max": 90.821,
+     "median_ci95": [
+      88.117,
+      90.821
+     ]
+    },
+    "t_setup_ms": {
+     "n": 2,
+     "median": 138.247,
+     "mean": 138.247,
+     "sd": 2.2217295064881495,
+     "min": 136.676,
+     "max": 139.818,
+     "median_ci95": [
+      136.676,
+      139.818
+     ]
+    },
+    "t_total_ms": {
+     "n": 2,
+     "median": 1232.786,
+     "mean": 1232.786,
+     "sd": 18.089205676314332,
+     "min": 1219.995,
+     "max": 1245.577,
+     "median_ci95": [
+      1219.995,
+      1245.577
+     ]
+    },
+    "t_transport_handshake_ms": {
+     "n": 2,
+     "median": 10.32,
+     "mean": 10.32,
+     "sd": 0.032526911934580745,
+     "min": 10.297,
+     "max": 10.343,
+     "median_ci95": [
+      10.297,
+      10.343
+     ]
+    }
+   }
+  },
+  {
+   "label": "10x1MiB",
+   "system": "quic",
+   "point": {
+    "workload": "10x1MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+   },
+   "warmups": 1,
+   "profiled": 0,
+   "measured": 2,
+   "success": 2,
+   "failures": [],
+   "stats": {
+    "cpu_s_per_gib_receiver": {
+     "n": 2,
+     "median": 20.992,
+     "mean": 20.992,
+     "sd": 1.535043969142255,
+     "min": 19.90656,
+     "max": 22.077440000000003,
+     "median_ci95": [
+      19.90656,
+      22.077440000000003
+     ]
+    },
+    "cpu_s_per_gib_relay": {
+     "n": 2,
+     "median": 23.552,
+     "mean": 23.552,
+     "sd": 1.4481546878700506,
+     "min": 22.528,
+     "max": 24.576,
+     "median_ci95": [
+      22.528,
+      24.576
+     ]
+    },
+    "cpu_s_per_gib_sender": {
+     "n": 2,
+     "median": 16.91136,
+     "mean": 16.91136,
+     "sd": 0.07964850783285198,
+     "min": 16.85504,
+     "max": 16.967679999999998,
+     "median_ci95": [
+      16.85504,
+      16.967679999999998
+     ]
+    },
+    "cpu_s_per_gib_total": {
+     "n": 2,
+     "median": 61.45536,
+     "mean": 61.45536,
+     "sd": 2.9035501491794538,
+     "min": 59.40223999999999,
+     "max": 63.50848,
+     "median_ci95": [
+      59.40223999999999,
+      63.50848
+     ]
+    },
+    "goodput_total_mbit": {
+     "n": 2,
+     "median": 71.4095,
+     "mean": 71.4095,
+     "sd": 0.5890199487283929,
+     "min": 70.993,
+     "max": 71.826,
+     "median_ci95": [
+      70.993,
+      71.826
+     ]
+    },
+    "peak_rss_mib_receiver": {
+     "n": 2,
+     "median": 26.7890625,
+     "mean": 26.7890625,
+     "sd": 0.0,
+     "min": 26.7890625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.7890625,
+      26.7890625
+     ]
+    },
+    "peak_rss_mib_relay": {
+     "n": 2,
+     "median": 22.6953125,
+     "mean": 22.6953125,
+     "sd": 0.8838834764831844,
+     "min": 22.0703125,
+     "max": 23.3203125
+    },
+    "peak_rss_mib_sender": {
+     "n": 2,
+     "median": 26.7890625,
+     "mean": 26.7890625,
+     "sd": 0.0,
+     "min": 26.7890625,
+     "max": 26.7890625,
+     "median_ci95": [
+      26.7890625,
+      26.7890625
+     ]
+    },
+    "t_first_byte_ms": {
+     "n": 2,
+     "median": 217.22050000000002,
+     "mean": 217.22050000000002,
+     "sd": 1.352695272409853,
+     "min": 216.264,
+     "max": 218.177,
+     "median_ci95": [
+      216.264,
+      218.177
+     ]
+    },
+    "t_paired_ms": {
+     "n": 2,
+     "median": 45.0945,
+     "mean": 45.0945,
+     "sd": 0.3528462838120889,
+     "min": 44.845,
+     "max": 45.344,
+     "median_ci95": [
+      44.845,
+      45.344
+     ]
+    },
+    "t_setup_ms": {
+     "n": 2,
+     "median": 94.723,
+     "mean": 94.723,
+     "sd": 1.6489730137270244,
+     "min": 93.557,
+     "max": 95.889,
+     "median_ci95": [
+      93.557,
+      95.889
+     ]
+    },
+    "t_total_ms": {
+     "n": 2,
+     "median": 1174.7565,
+     "mean": 1174.7565,
+     "sd": 9.683827368349723,
+     "min": 1167.909,
+     "max": 1181.604,
+     "median_ci95": [
+      1167.909,
+      1181.604
+     ]
+    },
+    "t_transport_handshake_ms": {
+     "n": 2,
+     "median": 14.887,
+     "mean": 14.887,
+     "sd": 0.01697056274847653,
+     "min": 14.875,
+     "max": 14.899,
+     "median_ci95": [
+      14.875,
+      14.899
+     ]
+    }
+   }
+  }
+ ],
+ "comparisons": [
+  {
+   "name": "10MiB: baseline → quic",
+   "kind": "systems",
+   "label": "10MiB",
+   "a": "10MiB/baseline",
+   "b": "10MiB/quic",
+   "metrics": {
+    "t_total_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 1147.8345,
+     "median_b": 1105.243,
+     "diff": -42.591499999999996,
+     "diff_pct": -3.710595909079227,
+     "diff_ci95": [
+      -59.807000000000016,
+      -25.375999999999976
+     ],
+     "ci_excludes_zero": true,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 0.0,
+      "z": -1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "t_setup_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 147.095,
+     "median_b": 104.769,
+     "diff": -42.32599999999999,
+     "diff_pct": -28.77460144804378,
+     "diff_ci95": [
+      -56.815,
+      -27.837000000000003
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B tốt hơn",
+     "mann_whitney": {
+      "U": 0.0,
+      "z": -1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "t_first_byte_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 244.905,
+     "median_b": 202.38600000000002,
+     "diff": -42.51899999999998,
+     "diff_pct": -17.361425859006545,
+     "diff_ci95": [
+      -61.781000000000006,
+      -23.256999999999977
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B tốt hơn",
+     "mann_whitney": {
+      "U": 0.0,
+      "z": -1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "t_data_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 879.9865,
+     "median_b": 878.6475,
+     "diff": -1.3389999999999418,
+     "diff_pct": -0.15216142520367548,
+     "diff_ci95": [
+      -2.8579999999999472,
+      0.17999999999994998
+     ],
+     "ci_excludes_zero": false,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 2.0,
+      "z": 0.0,
+      "p": 1.0
+     }
+    },
+    "goodput_data_mbit": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 95.327,
+     "median_b": 95.47200000000001,
+     "diff": 0.14500000000001023,
+     "diff_pct": 0.1521080071753126,
+     "diff_ci95": [
+      -0.01999999999999602,
+      0.3100000000000023
+     ],
+     "ci_excludes_zero": false,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 2.0,
+      "z": 0.0,
+      "p": 1.0
+     }
+    },
+    "goodput_total_mbit": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 73.086,
+     "median_b": 75.90350000000001,
+     "diff": 2.8175000000000097,
+     "diff_pct": 3.855047478313233,
+     "diff_ci95": [
+      1.6770000000000067,
+      3.9579999999999984
+     ],
+     "ci_excludes_zero": true,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 4.0,
+      "z": 1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "cpu_s_per_gib_total": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 27.08992,
+     "median_b": 62.42816,
+     "diff": 35.33824,
+     "diff_pct": 130.44793044793045,
+     "diff_ci95": [
+      32.7168,
+      37.95968
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B kém hơn",
+     "mann_whitney": {
+      "U": 4.0,
+      "z": 1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "cpu_s_per_gib_relay": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 3.072,
+     "median_b": 24.576,
+     "diff": 21.504,
+     "diff_pct": 700.0,
+     "diff_ci95": [
+      20.48,
+      22.528000000000002
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B kém hơn",
+     "mann_whitney": {
+      "U": 4.0,
+      "z": 1.2247,
+      "p": 0.22067136191984676
+     }
+    },
+    "peak_rss_mib_receiver": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 26.787109375,
+     "median_b": 26.7890625,
+     "diff": 0.001953125,
+     "diff_pct": 0.007291286912139993,
+     "diff_ci95": [
+      0.0,
+      0.00390625
+     ],
+     "ci_excludes_zero": false,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 3.0,
+      "z": 0.5,
+      "p": 0.6170750774519739
+     }
+    }
+   }
+  },
+  {
+   "name": "10x1MiB: baseline → quic",
+   "kind": "systems",
+   "label": "10x1MiB",
+   "a": "10x1MiB/baseline",
+   "b": "10x1MiB/quic",
+   "metrics": {
+    "t_total_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 1232.786,
+     "median_b": 1174.7565,
+     "diff": -58.0295000000001,
+     "diff_pct": -4.7071835663286326,
+     "diff_ci95": [
+      -77.66799999999989,
+      -38.39099999999985
+     ],
+     "ci_excludes_zero": true,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 0.0,
+      "z": -1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "t_setup_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 138.247,
+     "median_b": 94.723,
+     "diff": -43.524000000000015,
+     "diff_pct": -31.482780819836965,
+     "diff_ci95": [
+      -46.26100000000001,
+      -40.78699999999999
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B tốt hơn",
+     "mann_whitney": {
+      "U": 0.0,
+      "z": -1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "t_first_byte_ms": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 266.08950000000004,
+     "median_b": 217.22050000000002,
+     "diff": -48.86900000000003,
+     "diff_pct": -18.36562509982544,
+     "diff_ci95": [
+      -50.78800000000001,
+      -46.95000000000002
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B tốt hơn",
+     "mann_whitney": {
+      "U": 0.0,
+      "z": -1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "goodput_total_mbit": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 68.053,
+     "median_b": 71.4095,
+     "diff": 3.356499999999997,
+     "diff_pct": 4.932185208587421,
+     "diff_ci95": [
+      2.2339999999999947,
+      4.478999999999999
+     ],
+     "ci_excludes_zero": true,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 4.0,
+      "z": 1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "cpu_s_per_gib_total": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 24.72448,
+     "median_b": 61.45536,
+     "diff": 36.73088,
+     "diff_pct": 148.56077862911576,
+     "diff_ci95": [
+      33.89439999999999,
+      39.56736
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B kém hơn",
+     "mann_whitney": {
+      "U": 4.0,
+      "z": 1.1619,
+      "p": 0.2452781168067729
+     }
+    },
+    "cpu_s_per_gib_relay": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 2.048,
+     "median_b": 23.552,
+     "diff": 21.503999999999998,
+     "diff_pct": 1049.9999999999998,
+     "diff_ci95": [
+      20.479999999999997,
+      22.528
+     ],
+     "ci_excludes_zero": true,
+     "different": true,
+     "verdict": "khác biệt: B kém hơn",
+     "mann_whitney": {
+      "U": 4.0,
+      "z": 1.2247,
+      "p": 0.22067136191984676
+     }
+    },
+    "peak_rss_mib_receiver": {
+     "n_a": 2,
+     "n_b": 2,
+     "median_a": 26.7890625,
+     "median_b": 26.7890625,
+     "diff": 0.0,
+     "diff_pct": 0.0,
+     "diff_ci95": [
+      0.0,
+      0.0
+     ],
+     "ci_excludes_zero": false,
+     "different": false,
+     "verdict": "không phân biệt được",
+     "mann_whitney": {
+      "U": 2.0,
+      "z": 0.0,
+      "p": 1.0
+     }
+    }
+   }
+  }
+ ],
+ "verification": {
+  "20261214-070633|{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 0, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"10x1MiB\"}": {
+   "rtt_ms": 20.0,
+   "rtt_measured_ms": 20.405,
+   "rtt_error_pct": 2.0250000000000057,
+   "rtt_within_5pct": true,
+   "per_hop_delay_ms": null,
+   "tcp_mbit": 94.65119724577514,
+   "udp_offered_mbit": 100.0,
+   "udp_lost_pct": 0.0892942564658609,
+   "netem_drop_pct": null
+  },
+  "20261214-070633|{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 0, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"10MiB\"}": {
+   "rtt_ms": 20.0,
+   "rtt_measured_ms": 20.165,
+   "rtt_error_pct": 0.8249999999999957,
+   "rtt_within_5pct": true,
+   "per_hop_delay_ms": null,
+   "tcp_mbit": 94.6929574460995,
+   "udp_offered_mbit": 100.0,
+   "udp_lost_pct": 0,
+   "netem_drop_pct": null
+  }
+ }
+}

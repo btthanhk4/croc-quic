@@ -1,0 +1,6 @@
+table inet acceptance {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		udp dport 9009 counter packets 20 bytes 26160 drop
+	}
+}

@@ -1,0 +1,83 @@
+package tcp
+
+import (
+	"bytes"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// Temporary reproduction, copied in and removed again by
+// flowcontrol_repro.sh; not part of the repository. c1 sends one message of
+// REPRO_SIZE bytes through the relay while c2 does not read yet: once the
+// message is larger than what the flow-control windows of both legs and the
+// relay's copy buffer can hold, Send blocks until c2 reads.
+func TestZZFlowControlSequentialSend(t *testing.T) {
+	size, err := strconv.Atoi(os.Getenv("REPRO_SIZE"))
+	if err != nil || size <= 0 {
+		t.Skip("REPRO_SIZE not set")
+	}
+	port := os.Getenv("REPRO_PORT")
+	go Run("error", "127.0.0.1", port, "pass123", "8399")
+	deadline := time.Now().Add(5 * time.Second)
+	for PingServer("127.0.0.1:"+port) != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("relay did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	c1, _, _, err := ConnectToTCPServer("127.0.0.1:"+port, "pass123", "reproRoom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, _, _, err := ConnectToTCPServer("127.0.0.1:"+port, "pass123", "reproRoom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, size)
+	for i := range data {
+		data[i] = byte(i % 251)
+	}
+	sent := make(chan error, 1)
+	start := time.Now()
+	go func() { sent <- c1.Send(data) }()
+	blocked := false
+	select {
+	case err := <-sent:
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("REPRO size=%d result=returned_without_reader after_ms=%d", size, time.Since(start).Milliseconds())
+	case <-time.After(5 * time.Second):
+		blocked = true
+	}
+	readStart := time.Now()
+	var got []byte
+	for {
+		got, err = c2.Receive()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Equal(got, []byte{1}) {
+			continue
+		}
+		break
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatal("data mismatch")
+	}
+	if blocked {
+		select {
+		case err := <-sent:
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("REPRO size=%d result=blocked_5s_then_completed_after_reading read_ms=%d", size, time.Since(readStart).Milliseconds())
+		case <-time.After(10 * time.Second):
+			t.Fatalf("REPRO size=%d Send still blocked 10 s after c2 started reading", size)
+		}
+	}
+	c1.Close()
+	c2.Close()
+}

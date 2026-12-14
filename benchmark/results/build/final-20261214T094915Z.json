@@ -1,0 +1,62 @@
+{
+ "written": "2026-12-14T09:49:15+00:00",
+ "purpose": "source changes made after the campaign binaries were built (manifest source-20261214T091015Z.json), and the binaries built from the current sources with benchmark/harness/build-binaries.sh into a separate directory",
+ "binaries_sha256": {
+  "campaign": {
+   "croc-baseline": "407f93d587a6cf2209628fd9f815add43ec5b4e1663ba3ed8f91cc12b975125d",
+   "croc-quic": "4f9ecba0b288f429ddbaa38891e1845204df7ad23ae2b1a159a2245bc244562d"
+  },
+  "final": {
+   "croc-baseline": "407f93d587a6cf2209628fd9f815add43ec5b4e1663ba3ed8f91cc12b975125d",
+   "croc-quic": "eea96b7f8a45522948e65986ca1cfeb2bfb22c770ab78c88f9e7d25b06cd7dcc"
+  }
+ },
+ "croc-quic": {
+  "input_tree_sha256_campaign": "c4665dd33af3af71d662ca7b452b78d2bc06fdc173537c98ab294b7c003a1f6a",
+  "input_tree_sha256_now": "7c2c36b62afc35d891e49775d67267ba75b925975a42733d81c109c4d87d9a2e",
+  "input_files_now": 195,
+  "added": {
+   "non_test": [],
+   "test": [
+    "src/croc/acceptance_test.go",
+    "src/quictransport/nat_rebinding_test.go",
+    "src/quictransport/stream_limit_test.go",
+    "src/tcp/ac7_security_test.go",
+    "src/tcp/export_test.go"
+   ]
+  },
+  "removed": {
+   "non_test": [],
+   "test": []
+  },
+  "changed": {
+   "non_test": [
+    "go.mod",
+    "go.sum",
+    "src/croc/croc.go",
+    "src/croc/quic_streams.go",
+    "src/quictransport/dialer.go",
+    "src/quictransport/stream.go",
+    "src/tcp/tcp.go"
+   ],
+   "test": []
+  }
+ },
+ "baseline": {
+  "input_tree_sha256_campaign": "8e047912b05e3b199d3aea84ae29eafa7ed7a4b9303c656feab86574caeda0fa",
+  "input_tree_sha256_now": "8e047912b05e3b199d3aea84ae29eafa7ed7a4b9303c656feab86574caeda0fa",
+  "input_files_now": 257,
+  "added": {
+   "non_test": [],
+   "test": []
+  },
+  "removed": {
+   "non_test": [],
+   "test": []
+  },
+  "changed": {
+   "non_test": [],
+   "test": []
+  }
+ }
+}

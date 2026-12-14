@@ -1,0 +1,27 @@
+probe lines 931, notable 566, probe gaps [656.4, 67.5]
+# 0 chunk1024KiB  gp  95.28 cwmax   321.5 cpu s/r/rly 0.80/1.40/1.56 {'psi_ms.io.full': 10.1, 'psi_ms.io.some': 10.6} D={}
+# 1 chunk64KiB    gp  95.27 cwmax    66.3 cpu s/r/rly 0.84/1.77/1.69 {'psi_ms.cpu.some': 47.0, 'psi_ms.io.full': 3.9, 'psi_ms.io.some': 4.0, 'runq_ms.recv': 145.2} D={('recv', 'ext4_buffered_write_iter'): 9, ('recv', '0'): 1}
+# 2 chunk64KiB    gp  95.28 cwmax    40.8 cpu s/r/rly 0.82/1.57/1.62 {'psi_ms.cpu.some': 10.0, 'psi_ms.io.full': 8.4, 'psi_ms.io.some': 8.6, 'runq_ms.recv': 30.0, 'runq_ms.send': 5.6} D={('recv', 'ext4_buffered_write_iter'): 3, ('recv', '0'): 1}
+# 3 chunk1024KiB  gp  95.17 cwmax   417.7 cpu s/r/rly 1.04/1.92/2.03 {'psi_ms.cpu.some': 60.9, 'psi_ms.io.full': 11.4, 'psi_ms.io.some': 11.9, 'runq_ms.recv': 162.3, 'runq_ms.relay': 20.6, 'runq_ms.send': 17.3} D={('recv', '0'): 3, ('recv', 'ext4_buffered_write_iter'): 8}
+# 4 chunk1024KiB  gp  95.30 cwmax   341.9 cpu s/r/rly 0.95/1.69/1.91 {'psi_ms.cpu.some': 8.5, 'psi_ms.io.full': 11.8, 'psi_ms.io.some': 12.6} D={}
+# 5 chunk64KiB    gp  86.62 cwmax   502.7 cpu s/r/rly 1.23/5.52/2.38 {'psi_ms.cpu.some': 961.6, 'psi_ms.io.full': 38.6, 'psi_ms.io.some': 41.4, 'runq_ms.recv': 2817.2, 'runq_ms.relay': 14.1, 'runq_ms.send': 13.4} D={('recv', '0'): 19, ('recv', 'ext4_buffered_write_iter'): 234}
+# 6 chunk64KiB    gp  95.23 cwmax    25.1 cpu s/r/rly 1.14/2.10/2.11 {'psi_ms.cpu.some': 45.3, 'psi_ms.io.full': 14.2, 'psi_ms.io.some': 14.4, 'runq_ms.recv': 96.7, 'runq_ms.relay': 32.4} D={('recv', 'ext4_buffered_write_iter'): 1}
+# 7 chunk1024KiB  gp  94.99 cwmax   339.8 cpu s/r/rly 0.94/1.90/1.92 {'psi_ms.cpu.some': 27.9, 'psi_ms.io.full': 7.8, 'psi_ms.io.some': 7.9, 'runq_ms.recv': 89.1} D={}
+# 8 chunk64KiB    gp  91.23 cwmax   655.8 cpu s/r/rly 0.85/1.56/1.67 {'psi_ms.cpu.some': 9.0, 'psi_ms.io.full': 627.6, 'psi_ms.io.some': 638.0, 'runq_ms.recv': 14.7, 'runq_ms.relay': 16.1, 'runq_ms.send': 10.2} D={('recv', 'do_get_write_access'): 1, ('recv', 'ext4_buffered_write_iter'): 1}
+# 9 chunk1024KiB  gp  95.32 cwmax   345.6 cpu s/r/rly 0.80/1.44/1.64 {'psi_ms.cpu.some': 2.2, 'psi_ms.io.full': 211.8, 'psi_ms.io.some': 213.4} D={}
+#10 chunk1024KiB  gp  95.32 cwmax   346.4 cpu s/r/rly 1.01/1.81/2.04 {'psi_ms.cpu.some': 2.4, 'psi_ms.io.full': 16.0, 'psi_ms.io.some': 16.3, 'runq_ms.recv': 14.3} D={}
+#11 chunk1024KiB  gp  95.33 cwmax   338.9 cpu s/r/rly 0.97/1.72/1.94 {'psi_ms.cpu.some': 26.2, 'psi_ms.io.full': 10.6, 'psi_ms.io.some': 11.4, 'runq_ms.recv': 35.5, 'runq_ms.send': 6.4} D={}
+#12 chunk64KiB    gp  95.28 cwmax    41.0 cpu s/r/rly 0.83/1.59/1.66 {'psi_ms.cpu.some': 10.7, 'runq_ms.recv': 14.4, 'runq_ms.send': 16.2} D={}
+#13 chunk1024KiB  gp  95.32 cwmax   334.0 cpu s/r/rly 0.80/1.40/1.59 {'psi_ms.cpu.some': 10.6, 'psi_ms.io.full': 4.6, 'psi_ms.io.some': 4.6, 'runq_ms.recv': 5.1} D={}
+#14 chunk64KiB    gp  95.27 cwmax    18.4 cpu s/r/rly 0.82/1.54/1.66 {'psi_ms.io.full': 3.7, 'psi_ms.io.some': 3.7} D={}
+#15 chunk64KiB    gp  95.27 cwmax    18.1 cpu s/r/rly 0.78/1.47/1.59 {'psi_ms.io.full': 7.1, 'psi_ms.io.some': 8.7, 'runq_ms.recv': 6.8} D={}
+#16 chunk1024KiB  gp  95.32 cwmax   341.8 cpu s/r/rly 0.75/1.34/1.51 {'psi_ms.cpu.some': 3.2, 'psi_ms.io.full': 9.2, 'psi_ms.io.some': 9.3, 'runq_ms.recv': 5.2} D={}
+#17 chunk64KiB    gp  95.27 cwmax    17.6 cpu s/r/rly 0.89/1.63/1.77 {'psi_ms.cpu.some': 12.4, 'runq_ms.recv': 20.6} D={}
+#18 chunk64KiB    gp  95.27 cwmax    21.3 cpu s/r/rly 0.78/1.50/1.60 {'psi_ms.io.full': 18.5, 'psi_ms.io.some': 18.6} D={}
+#19 chunk64KiB    gp  95.26 cwmax    17.9 cpu s/r/rly 0.81/1.54/1.66 {} D={('recv', 'ext4_buffered_write_iter'): 1}
+#20 chunk1024KiB  gp  95.33 cwmax   348.5 cpu s/r/rly 0.74/1.45/1.61 {'psi_ms.io.full': 4.0, 'psi_ms.io.some': 4.1} D={}
+#21 chunk1024KiB  gp  95.33 cwmax   342.1 cpu s/r/rly 0.81/1.45/1.62 {'psi_ms.cpu.some': 3.2, 'psi_ms.io.full': 13.0, 'psi_ms.io.some': 13.1} D={}
+#22 chunk1024KiB  gp  95.32 cwmax   345.5 cpu s/r/rly 0.79/1.46/1.61 {'psi_ms.cpu.some': 2.2, 'psi_ms.io.full': 10.4, 'psi_ms.io.some': 10.6} D={}
+#23 chunk64KiB    gp  95.26 cwmax    25.5 cpu s/r/rly 0.87/1.53/1.67 {'psi_ms.cpu.some': 7.9, 'psi_ms.io.full': 10.9, 'psi_ms.io.some': 11.1, 'runq_ms.recv': 8.8} D={('recv', '0'): 1}
+#24 chunk64KiB    gp  93.12 cwmax   176.3 cpu s/r/rly 1.31/3.55/2.59 {'psi_ms.cpu.some': 311.0, 'psi_ms.io.full': 113.6, 'psi_ms.io.some': 114.7, 'runq_ms.recv': 1064.2, 'runq_ms.relay': 56.6, 'runq_ms.send': 5.4} D={('recv', 'ext4_buffered_write_iter'): 100, ('recv', '0'): 3}
+#25 chunk1024KiB  gp  93.28 cwmax   562.5 cpu s/r/rly 1.20/2.57/2.19 {'psi_ms.cpu.some': 203.2, 'psi_ms.io.some': 2.2, 'runq_ms.recv': 395.9} D={('recv', 'ext4_buffered_write_iter'): 76}

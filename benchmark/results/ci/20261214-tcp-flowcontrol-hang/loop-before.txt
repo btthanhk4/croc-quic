@@ -1,0 +1,6 @@
+run 1 rc=0 9 s 13:09:17
+run 2 rc=0 9 s 13:09:26
+run 3 rc=0 11 s 13:09:37
+run 4 rc=0 8 s 13:09:45
+run 5 rc=1 118 s 13:11:43
+stopping at run 5

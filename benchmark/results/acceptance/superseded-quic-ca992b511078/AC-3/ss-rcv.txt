@@ -1,0 +1,2 @@
+Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+udp   UNCONN 0      0                  *:47140            *:*    users:(("croc-quic",pid=487,fd=6))

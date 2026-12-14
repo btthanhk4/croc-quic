@@ -1,0 +1,46 @@
+{
+  "pass": true,
+  "summary": "transfer rc=0/0 files=ok; TCP packets on all lab interfaces: 0; packets the capture missed: 0",
+  "packet_counts": {
+    "cq-snd/va-snd": {
+      "all": 15952,
+      "tcp": 0,
+      "udp": 15942,
+      "udp_not_9009": 0,
+      "tcpdump_captured": 15952,
+      "tcpdump_dropped_by_kernel": 0
+    },
+    "cq-rly/va-rly": {
+      "all": 16385,
+      "tcp": 0,
+      "udp": 16375,
+      "udp_not_9009": 0,
+      "tcpdump_captured": 16385,
+      "tcpdump_dropped_by_kernel": 0
+    },
+    "cq-rly/vb-rly": {
+      "all": 16158,
+      "tcp": 0,
+      "udp": 16150,
+      "udp_not_9009": 0,
+      "tcpdump_captured": 16158,
+      "tcpdump_dropped_by_kernel": 0
+    },
+    "cq-rcv/vb-rcv": {
+      "all": 16510,
+      "tcp": 0,
+      "udp": 16502,
+      "udp_not_9009": 0,
+      "tcpdump_captured": 16510,
+      "tcpdump_dropped_by_kernel": 0
+    }
+  },
+  "captures": {
+    "cq-snd/va-snd": "cq-snd-va-snd.pcap",
+    "cq-rly/va-rly": "cq-rly-va-rly.pcap",
+    "cq-rly/vb-rly": "cq-rly-vb-rly.pcap",
+    "cq-rcv/vb-rcv": "cq-rcv-vb-rcv.pcap"
+  },
+  "workload": "20MiB",
+  "checked": "2026-12-14T07:12:05+00:00"
+}

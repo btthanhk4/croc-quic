@@ -1,0 +1,38 @@
+go go1.27.5, 2026-12-14T13:24:58Z
+size=524288 run=1:     zz_flowcontrol_repro_test.go:51: REPRO size=524288 result=returned_without_reader after_ms=2
+size=524288 run=1: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=524288 run=2:     zz_flowcontrol_repro_test.go:51: REPRO size=524288 result=returned_without_reader after_ms=2
+size=524288 run=2: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=524288 run=3:     zz_flowcontrol_repro_test.go:51: REPRO size=524288 result=returned_without_reader after_ms=1
+size=524288 run=3: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=1:     zz_flowcontrol_repro_test.go:76: REPRO size=1048576 result=blocked_5s_then_completed_after_reading read_ms=3
+size=1048576 run=1: --- PASS: TestZZFlowControlSequentialSend (5.03s)
+size=1048576 run=2:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=5
+size=1048576 run=2: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=3:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=3: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=4:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=4: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=5:     zz_flowcontrol_repro_test.go:76: REPRO size=1048576 result=blocked_5s_then_completed_after_reading read_ms=3
+size=1048576 run=5: --- PASS: TestZZFlowControlSequentialSend (5.03s)
+size=1048576 run=6:     zz_flowcontrol_repro_test.go:76: REPRO size=1048576 result=blocked_5s_then_completed_after_reading read_ms=3
+size=1048576 run=6: --- PASS: TestZZFlowControlSequentialSend (5.03s)
+size=1048576 run=7:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=7: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=8:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=8: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=9:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=9: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=10:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=10: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=11:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=11: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=1048576 run=12:     zz_flowcontrol_repro_test.go:51: REPRO size=1048576 result=returned_without_reader after_ms=4
+size=1048576 run=12: --- PASS: TestZZFlowControlSequentialSend (0.03s)
+size=2097152 run=1:     zz_flowcontrol_repro_test.go:76: REPRO size=2097152 result=blocked_5s_then_completed_after_reading read_ms=6
+size=2097152 run=1: --- PASS: TestZZFlowControlSequentialSend (5.04s)
+size=2097152 run=2:     zz_flowcontrol_repro_test.go:76: REPRO size=2097152 result=blocked_5s_then_completed_after_reading read_ms=7
+size=2097152 run=2: --- PASS: TestZZFlowControlSequentialSend (5.05s)
+size=2097152 run=3:     zz_flowcontrol_repro_test.go:76: REPRO size=2097152 result=blocked_5s_then_completed_after_reading read_ms=6
+size=2097152 run=3: --- PASS: TestZZFlowControlSequentialSend (5.08s)
+done 2026-12-14T13:25:29Z

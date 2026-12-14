@@ -1,0 +1,14 @@
+== run #5 chunk64KiB gp 86.619
+    249 ext4_buffered_write_iter+0x36/0x130 < ext4_file_write_iter+0xc5/0x8b0 < vfs_write+0x251/0x430 < __x64_sys_pwrite64+0x94/0xc0 < x64_sys_call+0x18d6/0x20f0 < do_syscall_64+0x6e/0xfa0 < entry_SYSCALL_64_after_hwframe+0x76/0x7e
+      4 
+   D-state from 5498 ms to 9628 ms after first data frame
+== run #8 chunk64KiB gp 91.233
+      1 do_get_write_access+0x271/0x400 < jbd2_journal_get_write_access+0x92/0xd0 < __ext4_journal_get_write_access+0x46/0x150 < ext4_reserve_inode_write+0x7a/0x100 < __ext4_mark_inode_dirty+0x5a/0x210 < ext4_dirty_inode+0x60/0x90 < __mark_inode_dirty+0x62/0x3a0
+      1 ext4_buffered_write_iter+0x36/0x130 < ext4_file_write_iter+0xc5/0x8b0 < vfs_write+0x251/0x430 < __x64_sys_pwrite64+0x94/0xc0 < x64_sys_call+0x18d6/0x20f0 < do_syscall_64+0x6e/0xfa0 < entry_SYSCALL_64_after_hwframe+0x76/0x7e
+   D-state from 5291 ms to 5291 ms after first data frame
+== run #24 chunk64KiB gp 93.122
+    103 ext4_buffered_write_iter+0x36/0x130 < ext4_file_write_iter+0xc5/0x8b0 < vfs_write+0x251/0x430 < __x64_sys_pwrite64+0x94/0xc0 < x64_sys_call+0x18d6/0x20f0 < do_syscall_64+0x6e/0xfa0 < entry_SYSCALL_64_after_hwframe+0x76/0x7e
+   D-state from 4046 ms to 6091 ms after first data frame
+== run #25 chunk1024KiB gp 93.283
+     76 ext4_buffered_write_iter+0x36/0x130 < ext4_file_write_iter+0xc5/0x8b0 < vfs_write+0x251/0x430 < __x64_sys_pwrite64+0x94/0xc0 < x64_sys_call+0x18d6/0x20f0 < do_syscall_64+0x6e/0xfa0 < entry_SYSCALL_64_after_hwframe+0x76/0x7e
+   D-state from 2139 ms to 8088 ms after first data frame

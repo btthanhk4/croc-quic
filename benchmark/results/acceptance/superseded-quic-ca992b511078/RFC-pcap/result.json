@@ -1,0 +1,165 @@
+{
+  "captures": [
+    {
+      "checks": {
+        "all_flows_validated": true,
+        "amplification_at_most_3x": true,
+        "client_initial_at_least_1200": true,
+        "no_0rtt": true,
+        "no_tcp": true,
+        "only_quic_v1": true
+      },
+      "client_initial_datagrams": 3,
+      "client_initial_min_bytes": 1280,
+      "datagrams": 16502,
+      "file": "AC-2\\cq-rcv-vb-rcv.pcap",
+      "flows": {
+        "10.10.2.1:47140": {
+          "bytes_before_validation": {
+            "received": 3840,
+            "sent": 2130
+          },
+          "max_ratio_before_validation": 0.83203125,
+          "rx": 3840,
+          "tx": 2130,
+          "validated": true
+        }
+      },
+      "other_ip": 0,
+      "pass": true,
+      "tcp_packets": 0,
+      "types": {
+        "from_relay 1rtt": 14729,
+        "from_relay handshake": 1,
+        "from_relay initial": 1,
+        "to_relay 1rtt": 1768,
+        "to_relay initial": 2,
+        "to_relay initial +coalesced": 1
+      },
+      "versions": [
+        1
+      ]
+    },
+    {
+      "checks": {
+        "all_flows_validated": true,
+        "amplification_at_most_3x": true,
+        "client_initial_at_least_1200": true,
+        "no_0rtt": true,
+        "no_tcp": true,
+        "only_quic_v1": true
+      },
+      "client_initial_datagrams": 3,
+      "client_initial_min_bytes": 1280,
+      "datagrams": 16375,
+      "file": "AC-2\\cq-rly-va-rly.pcap",
+      "flows": {
+        "10.10.1.1:33954": {
+          "bytes_before_validation": {
+            "received": 3840,
+            "sent": 2115
+          },
+          "max_ratio_before_validation": 0.826171875,
+          "rx": 3840,
+          "tx": 2115,
+          "validated": true
+        }
+      },
+      "other_ip": 0,
+      "pass": true,
+      "tcp_packets": 0,
+      "types": {
+        "from_relay 1rtt": 734,
+        "from_relay handshake": 1,
+        "from_relay initial": 1,
+        "to_relay 1rtt": 15636,
+        "to_relay initial": 2,
+        "to_relay initial +coalesced": 1
+      },
+      "versions": [
+        1
+      ]
+    },
+    {
+      "checks": {
+        "all_flows_validated": true,
+        "amplification_at_most_3x": true,
+        "client_initial_at_least_1200": true,
+        "no_0rtt": true,
+        "no_tcp": true,
+        "only_quic_v1": true
+      },
+      "client_initial_datagrams": 3,
+      "client_initial_min_bytes": 1280,
+      "datagrams": 16150,
+      "file": "AC-2\\cq-rly-vb-rly.pcap",
+      "flows": {
+        "10.10.2.1:47140": {
+          "bytes_before_validation": {
+            "received": 3840,
+            "sent": 2130
+          },
+          "max_ratio_before_validation": 0.83203125,
+          "rx": 3840,
+          "tx": 2130,
+          "validated": true
+        }
+      },
+      "other_ip": 0,
+      "pass": true,
+      "tcp_packets": 0,
+      "types": {
+        "from_relay 1rtt": 14418,
+        "from_relay handshake": 1,
+        "from_relay initial": 1,
+        "to_relay 1rtt": 1727,
+        "to_relay initial": 2,
+        "to_relay initial +coalesced": 1
+      },
+      "versions": [
+        1
+      ]
+    },
+    {
+      "checks": {
+        "all_flows_validated": true,
+        "amplification_at_most_3x": true,
+        "client_initial_at_least_1200": true,
+        "no_0rtt": true,
+        "no_tcp": true,
+        "only_quic_v1": true
+      },
+      "client_initial_datagrams": 3,
+      "client_initial_min_bytes": 1280,
+      "datagrams": 15942,
+      "file": "AC-2\\cq-snd-va-snd.pcap",
+      "flows": {
+        "10.10.1.1:33954": {
+          "bytes_before_validation": {
+            "received": 3840,
+            "sent": 2115
+          },
+          "max_ratio_before_validation": 0.826171875,
+          "rx": 3840,
+          "tx": 2115,
+          "validated": true
+        }
+      },
+      "other_ip": 0,
+      "pass": true,
+      "tcp_packets": 0,
+      "types": {
+        "from_relay 1rtt": 712,
+        "from_relay handshake": 1,
+        "from_relay initial": 1,
+        "to_relay 1rtt": 15225,
+        "to_relay initial": 2,
+        "to_relay initial +coalesced": 1
+      },
+      "versions": [
+        1
+      ]
+    }
+  ],
+  "pass": true
+}

@@ -1,0 +1,79 @@
+﻿{
+    "note":  "Windows events around the stop of the WSL VM during AC-6-lab (System and Application logs), and the host state recorded afterwards. Exported with Get-WinEvent on the Windows host.",
+    "events":  [
+                   {
+                       "utc":  "2026-12-14T13:42:37.288Z",
+                       "log":  "System",
+                       "id":  26,
+                       "provider":  "Application Popup",
+                       "message":  "Application popup: Windows - Virtual Memory Minimum Too Low : Your system is low on virtual memory. Windows is increasing the size of your virtual memory paging file. During this process, memory requests for some applications may be denied. For more information, see Help."
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:40.985Z",
+                       "log":  "Application",
+                       "id":  1000,
+                       "provider":  "Application Error",
+                       "message":  "Faulting application name: svchost.exe_camsvc, version: 0.0.0.0, time stamp: 0x00000000 Faulting module name: unknown, version: 0.0.0.0, time stamp: 0x00000000 Exception code: 0xc00000fd Fault offset: 0x00007ffb7673e5b4 Faulting process id: 0x14B8 Faulting application start time: 0x1DD8AE41383FA20 Faulting application path: C:\\Windows\\System32\\svchost.exe Faulting module path: unknown Report Id: a9656f33-9db0-4ac1-8e3a-d9cd23347889 Faulting package full name: Faulting package-relative application ID:"
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:41.036Z",
+                       "log":  "Application",
+                       "id":  1000,
+                       "provider":  "Application Error",
+                       "message":  "Faulting application name: NisSrv.exe, version: 4.18.26100.4, time stamp: 0x5bb8116e Faulting module name: NisSrv.exe, version: 4.18.26100.4, time stamp: 0x5bb8116e Exception code: 0xc0000409 Fault offset: 0x0000000000197a79 Faulting process id: 0x370C Faulting application start time: 0x1DD8AE4224CBDF1 Faulting application path: C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.26100.4-0\\NisSrv.exe Faulting module path: C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.26100.4-0\\NisSrv.exe Report Id: 5ebd0e5e-373f-422a-b8e0-8342f99d69b0 Faulting package full name: Faulting package-relative application ID:"
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:41.317Z",
+                       "log":  "System",
+                       "id":  7031,
+                       "provider":  "Service Control Manager",
+                       "message":  "The Capability Access Manager Service service terminated unexpectedly. It has done this 1 time(s). The following corrective action will be taken in 120000 milliseconds: Restart the service."
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:41.893Z",
+                       "log":  "System",
+                       "id":  234,
+                       "provider":  "Microsoft-Windows-Hyper-V-VmSwitch",
+                       "message":  "NIC 99ECEF0E-A2E6-4E24-B8A2-D453C6FE136B--F058394E-BDD1-49B1-86E9-CFB1541FC57F successfully disconnected from port ."
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:41.897Z",
+                       "log":  "System",
+                       "id":  233,
+                       "provider":  "Microsoft-Windows-Hyper-V-VmSwitch",
+                       "message":  "The operation \u0027Delete\u0027 succeeded on nic 99ECEF0E-A2E6-4E24-B8A2-D453C6FE136B--F058394E-BDD1-49B1-86E9-CFB1541FC57F (Friendly Name: ), Instance Id {00000000-0000-0000-0000-000000000000}."
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:47.499Z",
+                       "log":  "System",
+                       "id":  71,
+                       "provider":  "Microsoft-Windows-Hyper-V-VmSwitch",
+                       "message":  "Delete complete for port F058394E-BDD1-49B1-86E9-CFB1541FC57F (Friendly Name: F058394E-BDD1-49B1-86E9-CFB1541FC57F)."
+                   },
+                   {
+                       "utc":  "2026-12-14T13:42:47.499Z",
+                       "log":  "System",
+                       "id":  69,
+                       "provider":  "Microsoft-Windows-Hyper-V-VmSwitch",
+                       "message":  "Port F058394E-BDD1-49B1-86E9-CFB1541FC57F (Friendly Name: F058394E-BDD1-49B1-86E9-CFB1541FC57F) successfully deleted - switch 790E58B4-7939-4434-9358-89AE7DDBE87E (Friendly Name: WSL (Hyper-V firewall))."
+                   },
+                   {
+                       "utc":  "2026-12-14T13:43:10.427Z",
+                       "log":  "System",
+                       "id":  233,
+                       "provider":  "Microsoft-Windows-Hyper-V-VmSwitch",
+                       "message":  "The operation \u0027Create\u0027 succeeded on nic 940CE08E-E88F-477E-91AA-E9D5BF15E558--1BEAE430-E883-4B48-BE4F-90C31D6E6633 (Friendly Name: ), Instance Id {00000000-0000-0000-0000-000000000000}."
+                   }
+               ],
+    "host_state_after":  {
+                             "recorded_utc":  "2026-12-14T13:55:07Z",
+                             "physical_gb":  23.7,
+                             "commit_limit_gb":  41.8,
+                             "commit_free_gb":  9.6,
+                             "pagefile_allocated_mb":  18454,
+                             "pagefile_peak_usage_mb":  4649,
+                             "c_free_gb":  1.46,
+                             "c_used_gb":  383.7,
+                             "wsl_ubuntu_vhdx_gb":  23.33
+                         }
+}

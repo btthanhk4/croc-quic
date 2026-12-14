@@ -1,0 +1,71 @@
+{
+    "source":  "Windows System log, Microsoft-Windows-Kernel-Power: 105 power source change (AcOnline), 506 entering Modern Standby, 507 exiting Modern Standby",
+    "host":  "the Windows host of the WSL2 lab",
+    "since":  "2026-12-14T07:00:00Z",
+    "until":  "2026-12-14T12:20:00Z",
+    "generated":  "2026-12-14T12:17:44Z",
+    "events":  [
+                   {
+                       "utc":  "2026-12-14T07:13:10.604Z",
+                       "id":  105,
+                       "ac_online":  false
+                   },
+                   {
+                       "utc":  "2026-12-14T07:14:55.337Z",
+                       "id":  105,
+                       "ac_online":  true
+                   },
+                   {
+                       "utc":  "2026-12-14T07:31:12.907Z",
+                       "id":  105,
+                       "ac_online":  false
+                   },
+                   {
+                       "utc":  "2026-12-14T08:03:34.228Z",
+                       "id":  105,
+                       "ac_online":  true
+                   },
+                   {
+                       "utc":  "2026-12-14T11:15:54.126Z",
+                       "id":  506
+                   },
+                   {
+                       "utc":  "2026-12-14T11:15:55.487Z",
+                       "id":  105,
+                       "ac_online":  false
+                   },
+                   {
+                       "utc":  "2026-12-14T11:15:55.500Z",
+                       "id":  507
+                   },
+                   {
+                       "utc":  "2026-12-14T11:15:55.502Z",
+                       "id":  506
+                   },
+                   {
+                       "utc":  "2026-12-14T11:16:05.342Z",
+                       "id":  507
+                   },
+                   {
+                       "utc":  "2026-12-14T11:16:05.343Z",
+                       "id":  506
+                   },
+                   {
+                       "utc":  "2026-12-14T11:16:31.012Z",
+                       "id":  507
+                   },
+                   {
+                       "utc":  "2026-12-14T11:16:31.015Z",
+                       "id":  506
+                   },
+                   {
+                       "utc":  "2026-12-14T12:05:15.030Z",
+                       "id":  507
+                   },
+                   {
+                       "utc":  "2026-12-14T12:06:19.477Z",
+                       "id":  105,
+                       "ac_online":  true
+                   }
+               ]
+}

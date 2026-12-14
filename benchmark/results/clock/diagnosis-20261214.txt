@@ -1,0 +1,347 @@
+Chẩn đoán đồng hồ WSL2, 14/12/2026 (UTC). Nguyên văn lệnh và đầu ra, trích từ nhật ký phiên làm việc;
+xem README.md cùng thư mục. Thứ tự theo thời gian.
+
+====================================================================================================
+# 1. CLOCK_REALTIME bị lùi khoảng 0,5 s mỗi ~32 s (clockstep.py, 75 s)
+time=2026-12-14T07:58:53.419Z tool=Bash
+command: cat > "C:/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/clockstep.py" <<'EOF'
+"""Read-only: watch CLOCK_REALTIME - CLOCK_MONOTONIC for a while and print
+every change larger than 1 ms (a clock step), with its size."""
+import sys, time
+dur = float(sys.argv[1]) if len(sys.argv) > 1 else 70
+end = time.monotonic() + dur
+prev = time.time() - time.monotonic()
+start_off = prev
+steps = []
+while time.monotonic() < end:
+    time.sleep(0.05)
+    off = time.time() - time.monotonic()
+    if abs(off - prev) > 0.001:
+        steps.append((time.strftime('%H:%M:%S'), round((off - prev) * 1000, 3)))
+        print(f"{time.strftime('%H:%M:%S')} step {(off - prev) * 1000:+.3f} ms", flush=True)
+    prev = off
+print(f"{len(steps)} steps in {dur:.0f} s; net drift {(prev - start_off) * 1000:+.3f} ms")
+EOF
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- python3 /mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/clockstep.py 75
+----------------------------------------------------------------------------------------------------
+07:59:13 step -508.086 ms
+07:59:45 step -485.122 ms
+2 steps in 75 s; net drift -993.213 ms
+
+====================================================================================================
+# 2. CLOCK_MONOTONIC so với đồng hồ PTP của Hyper-V: +1,5586%; RAW = PTP (clockrate.py, 60 s)
+time=2026-12-14T08:00:34.419Z tool=Bash
+command: cat > "C:/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/clockrate.py" <<'EOF'
+"""Read-only: compare the rate of CLOCK_MONOTONIC (and CLOCK_MONOTONIC_RAW)
+with the Hyper-V PTP clock, which the host keeps, over an interval."""
+import os, sys, time
+dur = float(sys.argv[1]) if len(sys.argv) > 1 else 60
+fd = os.open("/dev/ptp_hyperv", os.O_RDONLY)
+PTP = ((~fd) << 3) | 3
+def snap():
+    # Bracket the PTP read with monotonic reads to bound the sampling error.
+    m1 = time.clock_gettime(time.CLOCK_MONOTONIC)
+    p = time.clock_gettime(PTP)
+    m2 = time.clock_gettime(time.CLOCK_MONOTONIC)
+    r = time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
+    w = time.time()
+    return (m1 + m2) / 2, p, r, w, m2 - m1
+a = snap()
+time.sleep(dur)
+b = snap()
+dm, dp, dr, dw = b[0] - a[0], b[1] - a[1], b[2] - a[2], b[3] - a[3]
+print(f"interval: monotonic {dm:.6f} s, ptp(host) {dp:.6f} s, monotonic_raw {dr:.6f} s, realtime {dw:.6f} s")
+print(f"monotonic/ptp = {dm/dp:.6f} ({(dm/dp-1)*100:+.4f}%), raw/ptp = {dr/dp:.6f} ({(dr/dp-1)*100:+.4f}%), realtime/ptp = {dw/dp:.6f}")
+print(f"sampling brackets: {a[4]*1e6:.1f} us, {b[4]*1e6:.1f} us")
+EOF
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- python3 /mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/clockrate.py 60
+----------------------------------------------------------------------------------------------------
+interval: monotonic 60.000157 s, ptp(host) 59.079350 s, monotonic_raw 59.079365 s, realtime 58.992478 s
+monotonic/ptp = 1.015586 (+1.5586%), raw/ptp = 1.000000 (+0.0000%), realtime/ptp = 0.998530
+sampling brackets: 3.1 us, 4.5 us
+
+====================================================================================================
+# 3. tick/freq của adjtimex bị đổi liên tục (tickwatch.py, 150 s)
+time=2026-12-14T08:04:42.564Z tool=Bash
+command: cat > "C:/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/tickwatch.py" <<'EOF'
+"""Read-only: print adjtimex tick/freq and host-realtime offset every few
+seconds, to see whether something keeps changing the clock discipline."""
+import ctypes, ctypes.util, os, sys, time
+libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+fd = os.open("/dev/ptp_hyperv", os.O_RDONLY)
+PTP = ((~fd) << 3) | 3
+def tx():
+    buf = ctypes.create_string_buffer(256)
+    libc.adjtimex(buf)
+    r = buf.raw
+    g = lambda o: int.from_bytes(r[o:o+8], "little", signed=True)
+    return g(88), g(16) / 65536.0, int.from_bytes(r[40:44], "little")
+dur, step = float(sys.argv[1]), float(sys.argv[2])
+end = time.monotonic() + dur
+prev = None
+m0, p0 = time.clock_gettime(time.CLOCK_MONOTONIC), time.clock_gettime(PTP)
+while True:
+    tick, freq, status = tx()
+    m, p = time.clock_gettime(time.CLOCK_MONOTONIC), time.clock_gettime(PTP)
+    rate = (m - m0) / (p - p0) - 1 if p > p0 else 0.0
+    line = f"{time.strftime('%H:%M:%S')} tick={tick} freq={freq:+.3f}ppm status=0x{status:x} host-real={p - time.time():+.3f}s mono_rate_since_start={rate*100:+.4f}%"
+    print(line, flush=True)
+    if time.monotonic() >= end:
+        break
+    time.sleep(step)
+EOF
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- python3 /mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/tickwatch.py 150 15
+----------------------------------------------------------------------------------------------------
+08:04:46 tick=10202 freq=+43.969ppm status=0x2000 host-real=+0.364s mono_rate_since_start=+4.0105%
+08:05:01 tick=10122 freq=+37.894ppm status=0x2000 host-real=+0.097s mono_rate_since_start=+1.8134%
+08:05:16 tick=10115 freq=-47.652ppm status=0x2000 host-real=+0.400s mono_rate_since_start=+1.4975%
+08:05:31 tick=10256 freq=+31.919ppm status=0x2000 host-real=+0.129s mono_rate_since_start=+1.6124%
+08:05:46 tick=10330 freq=+43.125ppm status=0x2000 host-real=-0.123s mono_rate_since_start=+1.6360%
+08:06:00 tick=10498 freq=-4.847ppm status=0x2000 host-real=+0.149s mono_rate_since_start=+1.7474%
+08:06:15 tick=10133 freq=-1.436ppm status=0x2000 host-real=-0.183s mono_rate_since_start=+1.8328%
+08:06:30 tick=10577 freq=+32.974ppm status=0x2000 host-real=+0.338s mono_rate_since_start=+1.6951%
+08:06:45 tick=10167 freq=+24.249ppm status=0x2000 host-real=-0.101s mono_rate_since_start=+1.8580%
+08:06:59 tick=10169 freq=+12.763ppm status=0x2000 host-real=+0.285s mono_rate_since_start=+1.8308%
+08:07:14 tick=10186 freq=-6.898ppm status=0x2000 host-real=+0.018s mono_rate_since_start=+1.8292%
+
+====================================================================================================
+# 4. So với QPC của Windows trong 60 s: MONOTONIC 61,157 s, QPC 60,102 s (clkpair_wsl.py)
+time=2026-12-14T08:07:58.463Z tool=PowerShell
+command: $d = "C:\Users\Admin\AppData\Local\Temp\claude\s\201175683810\scratchpad\clk"
+Start-Sleep -Seconds 3
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$u0 = [DateTime]::UtcNow
+New-Item -ItemType File -Path "$d\go1" | Out-Null
+Start-Sleep -Seconds 60
+New-Item -ItemType File -Path "$d\go2" | Out-Null
+$el = $sw.Elapsed.TotalSeconds
+$u1 = [DateTime]::UtcNow
+"windows_qpc {0:F6}" -f $el
+"windows_utc {0:F6}" -f ($u1 - $u0).TotalSeconds
+"qpc_freq {0}" -f [System.Diagnostics.Stopwatch]::Frequency
+Start-Sleep -Seconds 2
+Get-Content "$d\wsl.out"
+----------------------------------------------------------------------------------------------------
+windows_qpc 60.101714
+
+windows_utc 60.104136
+
+qpc_freq 10000000
+
+monotonic 61.156761
+
+monotonic_raw 60.018214
+
+ptp 60.018198
+
+realtime 59.759109
+
+====================================================================================================
+# 5. Bản giữ đồng hồ thứ nhất (dừng timesyncd, hv_utils implicit=N, đặt lại tick): sai, tick xuống 9661
+time=2026-12-14T08:15:01.362Z tool=Bash
+command: cat > "C:/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/holdtest.sh" <<'EOF'
+#!/bin/bash
+# Hold the clock as the campaign will, then watch it for a minute.
+S=/mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad
+cd /mnt/c/Users/Admin/ltm-final/croc-quic/benchmark/harness || exit 1
+python3 lab.py clock-hold | python3 -c "import json,sys; d=json.load(sys.stdin); print('before', d['before']); print('after ', d.get('after'))"
+python3 $S/tickwatch.py 60 15
+python3 $S/clockstep.py 30
+python3 lab.py clock
+EOF
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- bash /mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/holdtest.sh
+----------------------------------------------------------------------------------------------------
+before {'tick': 10833, 'freq_ppm': 33.333, 'offset': -117759224, 'status': '0x2001', 'adjtimex_state': 0, 'hv_timesync_implicit': 'Y', 'timesyncd': 'active', 'held': False}
+after  {'tick': 10000, 'freq_ppm': 0.0, 'offset': -117759224, 'status': '0x2001', 'adjtimex_state': 0, 'hv_timesync_implicit': 'N', 'timesyncd': 'inactive', 'held': True}
+08:15:02 tick=10000 freq=+0.000ppm status=0x2001 host-real=+0.044s mono_rate_since_start=-0.0310%
+08:15:17 tick=10024 freq=-6.200ppm status=0x0 host-real=+0.105s mono_rate_since_start=-0.4108%
+08:15:32 tick=10044 freq=+49.891ppm status=0x0 host-real=-0.008s mono_rate_since_start=+0.1725%
+08:15:47 tick=9998 freq=+30.173ppm status=0x0 host-real=-0.040s mono_rate_since_start=+0.1868%
+08:16:02 tick=9661 freq=-5.752ppm status=0x0 host-real=-0.004s mono_rate_since_start=+0.0793%
+0 steps in 30 s; net drift -0.001 ms
+{
+  "state": {
+    "tick": 10000,
+    "freq_ppm": 9.788,
+    "offset": 0,
+    "status": "0x0",
+    "adjtimex_state": 0,
+    "hv_timesync_implicit": "N",
+    "timesyncd": "inactive",
+    "held": true
+  },
+  "rate": {
+    "seconds_raw": 5.000277,
+    "monotonic_over_raw": 0.999982,
+    "realtime_minus_monotonic_ms": 0.001
+  }
+}
+
+====================================================================================================
+# 6. ftrace: chronyd-124 (distro hệ thống của WSL) gọi clock_adjtime (whoadj.sh)
+time=2026-12-14T08:16:55.594Z tool=Bash
+command: cat > "C:/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/whoadj.sh" <<'EOF'
+#!/bin/bash
+# Find the process that calls adjtimex/clock_adjtime: enable the two syscall
+# trace events for 20 s, print who called, then disable them again.
+T=/sys/kernel/tracing
+[ -d $T/events ] || mount -t tracefs nodev $T 2>/dev/null
+which strace bpftrace perf auditctl 2>/dev/null
+ls $T/events/syscalls 2>/dev/null | grep -E 'adjtime|settime' || { echo "no syscall events"; exit 0; }
+echo > $T/trace
+for e in sys_enter_adjtimex sys_enter_clock_adjtime sys_enter_clock_settime sys_enter_settimeofday; do
+  [ -e $T/events/syscalls/$e/enable ] && echo 1 > $T/events/syscalls/$e/enable
+done
+echo 1 > $T/tracing_on
+sleep 20
+for e in sys_enter_adjtimex sys_enter_clock_adjtime sys_enter_clock_settime sys_enter_settimeofday; do
+  [ -e $T/events/syscalls/$e/enable ] && echo 0 > $T/events/syscalls/$e/enable
+done
+grep -v '^#' $T/trace | awk '{print $1, $NF}' | sort | uniq -c | sort -rn | head -20
+grep -v '^#' $T/trace | head -5
+EOF
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- bash /mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/whoadj.sh
+----------------------------------------------------------------------------------------------------
+sys_enter_adjtimex
+sys_enter_clock_adjtime
+sys_enter_clock_settime
+sys_enter_settimeofday
+sys_enter_timer_settime
+sys_enter_timerfd_settime
+sys_exit_adjtimex
+sys_exit_clock_adjtime
+sys_exit_clock_settime
+sys_exit_settimeofday
+sys_exit_timer_settime
+sys_exit_timerfd_settime
+      2 chronyd-124 0x7ffe022d94c0)
+      2 chronyd-124 0x7ffe022d9240)
+      2 chronyd-124 0x7ffe022d9150)
+      2 chronyd-124 0x7ffe022d9140)
+      1 chronyd-124 0x7ffe022d95a0)
+         chronyd-124     [000] .....   161.395331: sys_clock_adjtime(which_clock: 0, utx: 0x7ffe022d94c0)
+         chronyd-124     [000] .....   161.395341: sys_clock_adjtime(which_clock: 0, utx: 0x7ffe022d9140)
+         chronyd-124     [000] .....   161.395342: sys_clock_adjtime(which_clock: 0, utx: 0x7ffe022d9150)
+         chronyd-124     [000] .....   161.395346: sys_clock_adjtime(which_clock: 0, utx: 0x7ffe022d9240)
+         chronyd-124     [000] .....   165.229394: sys_clock_adjtime(which_clock: 0, utx: 0x7ffe022d95a0)
+
+====================================================================================================
+# 7. chronyd trong distro hệ thống WSL bám theo PHC0, 0,274 ppm (sysclock.sh, wsl --system)
+time=2026-12-14T08:18:28.976Z tool=Bash
+command: cat > "C:/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/sysclock.sh" <<'EOF'
+#!/bin/sh
+# Read-only look at time sync in the WSL system distro.
+echo "== processes"; ps -eo pid,comm,args 2>/dev/null | grep -iE 'chrony|ntp|time' | grep -v grep
+echo "== chrony configs"
+for f in /etc/chrony.conf /etc/chrony/chrony.conf /etc/chrony.d/*; do
+  [ -f "$f" ] && { echo "-- $f"; grep -vE '^(#|$)' "$f"; }
+done
+echo "== chronyc"; chronyc -n tracking 2>&1 | head -14; chronyc -n sources 2>&1 | head -8
+EOF
+MSYS_NO_PATHCONV=1 wsl.exe --system -- sh /mnt/c/Users/Admin/AppData/Local/Temp/claude/s/201175683810/scratchpad/sysclock.sh 2>&1 | head -50
+----------------------------------------------------------------------------------------------------
+== processes
+     21 pulseaudio      /usr/bin/pulseaudio --log-time=true --disallow-exit=true --exit-idle-time=-1 --load=module-rdp-sink sink_name=RDPSink --load=module-rdp-source source_name=RDPSource --load=module-native-protocol-unix socket=/mnt/wslg/PulseServer auth-anonymous=true --log-target=newfile:/mnt/wslg/pulseaudio.log
+== chrony configs
+-- /etc/chrony.conf
+server time.windows.com
+driftfile /var/lib/chrony/drift
+makestep 1.0 3
+rtcsync
+keyfile /etc/chrony.keys
+ntsdumpdir /var/lib/chrony
+leapsectz right/UTC
+logdir /var/log/chrony
+maxdistance 16.0
+cmdport 0
+== chronyc
+Reference ID    : 50484330 (PHC0)
+Stratum         : 1
+Ref time (UTC)  : Mon Dec 14 08:18:22 2026
+System time     : 0.000000532 seconds slow of NTP time
+Last offset     : -0.000000571 seconds
+RMS offset      : 0.115838841 seconds
+Frequency       : 0.274 ppm fast
+Residual freq   : +0.026 ppm
+Skew            : 1.447 ppm
+Root delay      : 0.000000001 seconds
+Root dispersion : 0.000655447 seconds
+Update interval : 8.0 seconds
+Leap status     : Normal
+MS Name/IP address         Stratum Poll Reach LastRx Last sample               
+===============================================================================
+#* PHC0                          0   3   377     7  -1939ns[-2926ns] +/-  635us
+
+====================================================================================================
+# 8. Bản giữ đồng hồ thứ hai: báo ổn định quá sớm, 60 s sau MONOTONIC nhanh 0,70% (QPC 60,019 s, MONO 60,437 s)
+time=2026-12-14T08:19:43.191Z tool=PowerShell
+command: $d = "C:\Users\Admin\AppData\Local\Temp\claude\s\201175683810\scratchpad\clk"
+$waited = 0
+while (-not (Test-Path "$d\ready") -and $waited -lt 400) { Start-Sleep -Seconds 1; $waited++ }
+if (-not (Test-Path "$d\ready")) { "no ready file after $waited s"; exit 1 }
+"ready after $waited s"
+Start-Sleep -Seconds 2
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+New-Item -ItemType File -Path "$d\go1" | Out-Null
+Start-Sleep -Seconds 60
+New-Item -ItemType File -Path "$d\go2" | Out-Null
+"windows_qpc {0:F6}" -f $sw.Elapsed.TotalSeconds
+$w = 0
+while (-not (Test-Path "$d\wsl.out") -and $w -lt 20) { Start-Sleep -Milliseconds 500; $w++ }
+Get-Content "$d\wsl.out"
+----------------------------------------------------------------------------------------------------
+ready after 29 s
+
+windows_qpc 60.018824
+
+monotonic 60.436707
+
+monotonic_raw 60.015542
+
+ptp 60.015532
+
+realtime 60.436707
+
+====================================================================================================
+# 9. Chi tiết lần giữ thứ hai (đầu ra của tác vụ nền)
+time=2026-12-14T08:21:22.574Z tool=Bash
+command: cat "C:\Users\Admin\AppData\Local\Temp\claude\048b9a9b68169884\7371feb1-abcc-4ad8-bbe0-359166cc15ca\tasks\bh0qvj2l1.output"
+----------------------------------------------------------------------------------------------------
+uptime: 2026-12-14 08:14:22
+before {'tick': 10000, 'freq_ppm': -0.417, 'offset': 0, 'status': '0x2000', 'adjtimex_state': 0, 'hv_timesync_implicit': 'N', 'timesyncd': 'active', 'held': False}
+settled True windows [(0.999999, 0.002, 10000), (1.0, 0.001, 10000), (1.000086, 0.003, 10004)]
+after  {'tick': 10004, 'freq_ppm': 38.65, 'offset': 0, 'status': '0x2000', 'adjtimex_state': 0, 'hv_timesync_implicit': 'N', 'timesyncd': 'inactive', 'held': True}
+monotonic 60.436707
+monotonic_raw 60.015542
+ptp 60.015532
+realtime 60.436707
+
+====================================================================================================
+# 10. Bản giữ cuối (thêm điều kiện lệch PTP ≤ 2 ms): MONO 60,010801, RAW 60,010781, PTP 60,010764, QPC 60,016633
+time=2026-12-14T08:24:23.545Z tool=PowerShell
+command: $d = "C:\Users\Admin\AppData\Local\Temp\claude\s\201175683810\scratchpad\clk"
+$waited = 0
+while (-not (Test-Path "$d\ready") -and $waited -lt 700) { Start-Sleep -Seconds 1; $waited++ }
+if (-not (Test-Path "$d\ready")) { "no ready file after $waited s"; exit 1 }
+"ready after $waited s"
+Start-Sleep -Seconds 2
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+New-Item -ItemType File -Path "$d\go1" | Out-Null
+Start-Sleep -Seconds 60
+New-Item -ItemType File -Path "$d\go2" | Out-Null
+"windows_qpc {0:F6}" -f $sw.Elapsed.TotalSeconds
+$w = 0
+while (-not (Test-Path "$d\wsl.out") -and $w -lt 20) { Start-Sleep -Milliseconds 500; $w++ }
+Get-Content "$d\wsl.out"
+----------------------------------------------------------------------------------------------------
+ready after 65 s
+
+windows_qpc 60.016633
+
+monotonic 60.010801
+
+monotonic_raw 60.010781
+
+ptp 60.010764
+
+realtime 60.010805

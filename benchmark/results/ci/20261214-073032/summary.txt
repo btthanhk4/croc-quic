@@ -1,0 +1,7 @@
+gofmt rc=0 seconds=0
+vet rc=0 seconds=8
+staticcheck rc=0 seconds=9
+build rc=0 seconds=4
+test rc=0 seconds=70
+race rc=0 seconds=178
+data_races=0

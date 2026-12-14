@@ -1,0 +1,40 @@
+# Read-only probe run by hand during this batch, 12 s, ending 2026-12-14T10:33:06Z
+# (one of the E7 warm-up runs, receiver pid 31119). Script below; output copied
+# verbatim from the session log. The disk_write column is wrong (its
+# /proc/diskstats pattern did not match the disk) and is not used.
+#
+# --- script ---
+# echo "vm.dirty: $(sysctl -n vm.dirty_ratio vm.dirty_background_ratio vm.dirty_bytes vm.dirty_background_bytes | tr '\n' ' ')"
+# echo "mem: $(grep -E 'MemTotal|MemAvailable|^Dirty|^Writeback:' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
+# df -h /home | tail -1
+# pid=$(pgrep -f "croc-.* --yes --overwrite --out" | head -1)
+# cg=/sys/fs/cgroup$(cut -d: -f3 /proc/$pid/cgroup)
+# for i in $(seq 1 12); do sleep 1
+#   ... sys_dirty / sys_wb from /proc/meminfo (Dirty, Writeback)
+#   ... cg_file_dirty / cg_wb from $cg/memory.stat (file_dirty, file_writeback), cg_cur from memory.current
+# done
+# --- output ---
+vm.dirty: 0 10 100000000 0
+mem: MemTotal: 12109464 kB MemAvailable: 11323672 kB Dirty: 2728 kB Writeback: 0 kB
+/dev/sdd       1007G   11G  946G   2% /
+receiver pid=31119 cgroup=/sys/fs/cgroup/system.slice/run-r6cc1642948514f5ab35ce25830b47f79.scope
+t=1 disk_write=0MB/s sys_dirty=2856kB sys_wb=4kB cg_file_dirty=4MB cg_wb=0MB cg_cur=213MB
+t=2 disk_write=0MB/s sys_dirty=8772kB sys_wb=47876kB cg_file_dirty=8MB cg_wb=46MB cg_cur=266MB
+t=3 disk_write=0MB/s sys_dirty=18788kB sys_wb=0kB cg_file_dirty=18MB cg_wb=18MB cg_cur=277MB
+t=4 disk_write=0MB/s sys_dirty=1348kB sys_wb=0kB cg_file_dirty=0MB cg_wb=0MB cg_cur=279MB
+t=5 disk_write=0MB/s sys_dirty=10796kB sys_wb=0kB cg_file_dirty=11MB cg_wb=0MB cg_cur=342MB
+t=6 disk_write=0MB/s sys_dirty=4204kB sys_wb=42336kB cg_file_dirty=3MB cg_wb=41MB cg_cur=383MB
+t=7 disk_write=0MB/s sys_dirty=4204kB sys_wb=17600kB cg_file_dirty=3MB cg_wb=17MB cg_cur=383MB
+t=8 disk_write=0MB/s sys_dirty=3940kB sys_wb=0kB cg_file_dirty=3MB cg_wb=0MB cg_cur=384MB
+t=9 disk_write=0MB/s sys_dirty=260kB sys_wb=43008kB cg_file_dirty=0MB cg_wb=42MB cg_cur=424MB
+t=10 disk_write=0MB/s sys_dirty=100kB sys_wb=18784kB cg_file_dirty=0MB cg_wb=18MB cg_cur=424MB
+t=11 disk_write=0MB/s sys_dirty=13604kB sys_wb=16kB cg_file_dirty=13MB cg_wb=12MB cg_cur=439MB
+t=12 disk_write=0MB/s sys_dirty=260kB sys_wb=9380kB cg_file_dirty=0MB cg_wb=9MB cg_cur=456MB
+#
+# Where the limit came from (read-only check at 10:33:47Z and 10:44Z):
+#   vm.dirty_bytes=100000000 vm.dirty_ratio=0 vm.dirty_background_bytes=0 vm.dirty_background_ratio=10
+#   /proc/vmstat: nr_dirty_threshold 24415, nr_dirty_background_threshold 12207 (pages of 4 KiB)
+#   /etc/sysctl.d/99-htcondor.conf: "This file was written by /usr/libexec/condor/linux_kernel_tuning
+#   when the condor_master started up. ... Changing FS_CACHE_DIRTY_BYTES (/proc/sys/vm/dirty_bytes)
+#   from 100000000 to 100000000"; condor.service is active, and its journal for the WSL boot of
+#   10:38Z shows the same "Changing FS_CACHE_DIRTY_BYTES" line at 10:38:57Z.

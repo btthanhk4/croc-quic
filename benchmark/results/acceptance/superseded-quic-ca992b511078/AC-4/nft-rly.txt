@@ -1,0 +1,17 @@
+table inet acceptance {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		udp dport 9009 accept
+		udp sport 9009 accept
+		counter packets 0 bytes 0 comment "dropped input"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+		oif "lo" accept
+		udp dport 9009 accept
+		udp sport 9009 accept
+		counter packets 1 bytes 56 comment "dropped output"
+	}
+}

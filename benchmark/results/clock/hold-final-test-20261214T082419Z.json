@@ -1,0 +1,79 @@
+{
+  "before": {
+    "tick": 10240,
+    "freq_ppm": 18.394,
+    "offset": 0,
+    "status": "0x2000",
+    "adjtimex_state": 0,
+    "hv_timesync_implicit": "Y",
+    "timesyncd": "active",
+    "host_offset_ms": 91.323,
+    "held": false
+  },
+  "at": "2026-12-14T08:24:19+00:00",
+  "settle": {
+    "settled": true,
+    "windows": [
+      {
+        "seconds_raw": 9.822381,
+        "monotonic_over_raw": 1.018106,
+        "realtime_minus_monotonic_ms": 0.001,
+        "tick": 10084,
+        "host_offset_ms": -91.676
+      },
+      {
+        "seconds_raw": 9.967425,
+        "monotonic_over_raw": 1.003278,
+        "realtime_minus_monotonic_ms": 0.001,
+        "tick": 9977,
+        "host_offset_ms": -124.349
+      },
+      {
+        "seconds_raw": 10.046806,
+        "monotonic_over_raw": 0.995373,
+        "realtime_minus_monotonic_ms": 0.002,
+        "tick": 9943,
+        "host_offset_ms": -77.857
+      },
+      {
+        "seconds_raw": 10.078132,
+        "monotonic_over_raw": 0.992274,
+        "realtime_minus_monotonic_ms": 0.003,
+        "tick": 10000,
+        "host_offset_ms": 0.003
+      },
+      {
+        "seconds_raw": 10.000244,
+        "monotonic_over_raw": 0.999999,
+        "realtime_minus_monotonic_ms": 0.001,
+        "tick": 10000,
+        "host_offset_ms": -0.123
+      },
+      {
+        "seconds_raw": 10.000346,
+        "monotonic_over_raw": 0.999994,
+        "realtime_minus_monotonic_ms": 0.005,
+        "tick": 10000,
+        "host_offset_ms": 0.044
+      },
+      {
+        "seconds_raw": 10.000239,
+        "monotonic_over_raw": 1.000001,
+        "realtime_minus_monotonic_ms": 0.004,
+        "tick": 10000,
+        "host_offset_ms": 0.042
+      }
+    ]
+  },
+  "after": {
+    "tick": 10000,
+    "freq_ppm": 1.924,
+    "offset": 0,
+    "status": "0x2000",
+    "adjtimex_state": 0,
+    "hv_timesync_implicit": "Y",
+    "timesyncd": "inactive",
+    "host_offset_ms": 0.043,
+    "held": true
+  }
+}

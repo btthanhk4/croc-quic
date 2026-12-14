@@ -1,0 +1,9 @@
+{"mark":"dial-start","t_ns":8207407049657,"clock":"monotonic_raw","pid":31001}
+{"mark":"transport-dial-start","t_ns":8207407372929,"clock":"monotonic_raw","pid":31001}
+{"mark":"transport-connected","t_ns":8207413130264,"clock":"monotonic_raw","pid":31001}
+{"mark":"relay-control-ready","t_ns":8207425115957,"clock":"monotonic_raw","pid":31001}
+{"mark":"peer-first-message","t_ns":8207425160890,"clock":"monotonic_raw","pid":31001}
+{"mark":"peer-pake-complete","t_ns":8207435739574,"clock":"monotonic_raw","pid":31001}
+{"mark":"transport-ready","t_ns":8207438341520,"clock":"monotonic_raw","pid":31001}
+{"mark":"file-metadata-ready","t_ns":8207599981586,"clock":"monotonic_raw","pid":31001}
+{"mark":"first-data-send","t_ns":8207610153922,"clock":"monotonic_raw","pid":31001}
