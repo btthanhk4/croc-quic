@@ -108,7 +108,7 @@ Sau lỗi thứ năm, lab chuyển sang máy EC2. Các biện pháp ở trên v�
 Trên EC2 gặp thêm một lỗi.
 
 - **Lỗi:** mỗi khi một phiên SSH của user `ubuntu` kết thúc, systemd-logind xóa các tệp của user này trong /dev/shm, gồm cả tệp mốc thời gian của lượt đang chạy (`RemoveIPC=yes`, mặc định).
-- **Tác động:** 7 lượt đầu của batch E2 mất mốc. Chỉ một trong số đó là lượt đo.
+- **Tác động:** 8 lượt đầu của batch E2 bị ảnh hưởng. 7 lượt mất mốc, 1 lượt hỏng. Chỉ một trong 8 lượt là lượt đo.
 - **Cách sửa:** bật linger cho user này. Từ đó không còn lượt nào mất mốc. Harness giờ coi lượt mất mốc là lượt bị xáo trộn và chạy lại nó.
 - **Bằng chứng:** `benchmark/results/host/logind-removeipc-20261214/README.md`.
 

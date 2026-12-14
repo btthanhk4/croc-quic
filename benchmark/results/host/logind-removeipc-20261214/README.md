@@ -2,10 +2,12 @@
 
 ## Hiện tượng
 
-Trong batch E2 `raw/E2/20261214-153129`, 7 lượt truyền xong dữ liệu và kiểm SHA-256 đúng nhưng không có mốc thời gian nào: `marks_sender` và `marks_receiver` đều rỗng. Lượt không có mốc thì không tính được thời gian thiết lập, tổng thời gian hay goodput.
+Trong batch E2 `raw/E2/20261214-153129`, 8 lượt bị ảnh hưởng.
 
-- 6 lượt là warm-up: #0, #2, #5, #17, #18, #21.
-- 1 lượt là lượt đo: #27, baseline, RTT 50 ms, rep 0.
+- **7 lượt mất mốc thời gian.** Chúng truyền xong dữ liệu và kiểm SHA-256 đúng, nhưng `marks_sender` và `marks_receiver` đều rỗng. Lượt không có mốc thì không tính được thời gian thiết lập, tổng thời gian hay goodput.
+  - 6 lượt là warm-up: #0, #2, #5, #17, #18, #21.
+  - 1 lượt là lượt đo: #27, baseline, RTT 50 ms, rep 0.
+- **1 lượt hỏng.** Đó là lượt #7, warm-up của baseline ở RTT 300 ms. Nó kết thúc vì hết giờ (mục *Lượt #7* bên dưới).
 
 ## Nguyên nhân
 
@@ -40,17 +42,25 @@ Trong khoảng này phiên `manager` bị xóa 31 lần. 30 lần có dòng `Fai
 | 15:33:10.779 | #0 | baseline | warm-up | 15:33:06.912 | 3,9 s | mất |
 | 15:33:35.024 | #2 | baseline | warm-up | 15:33:27.035 | 8,0 s | mất |
 | 15:34:02.076 | #5 | quic | warm-up | 15:33:58.264 | 3,8 s | mất |
-| 15:34:23.024 và 15:34:38.018 | #7 | baseline | warm-up | 15:34:22.576 | 0,4 s và 15,4 s | lượt hỏng vì lý do khác (dưới bảng) |
+| 15:34:23.024 và 15:34:38.018 | #7 | baseline | warm-up | 15:34:22.576 | 0,4 s và 15,4 s | mất; lượt hỏng vì thế (mục *Lượt #7*) |
 | 15:37:20.772 | #17 | quic | warm-up | 15:37:19.785 | 1,0 s | mất |
 | 15:37:33.035 | #18 | quic | warm-up | 15:37:31.301 | 1,7 s | mất |
 | 15:38:16.035 | #21 | quic | warm-up | 15:38:06.766 | 9,3 s | mất |
 | 15:39:09.790 | #27 | baseline | **đo** | 15:39:07.003 | 2,8 s | mất |
 
-- **Hai chiều đều khớp.** Mọi lượt mất mốc đều có một lần dọn trong khoảng của nó, và mọi lần dọn trong batch đều rơi vào một lượt mất mốc hoặc lượt #7.
+- **Hai chiều đều khớp.** Mọi lượt mất mốc đều có một lần dọn trong khoảng của nó. Mọi lần dọn trong batch đều rơi vào một lượt mất mốc hoặc vào lượt #7.
 - **Lượt #21.** Lần dọn tới 9,3 s sau khi lượt bắt đầu, lúc croc đã thoát (`wall_s` 9,126 s). Nhưng harness chỉ đọc mốc sau khi băm xong tệp nhận, nên tệp mốc đã bị xóa trước khi được đọc.
-- **Lượt #7 hỏng vì lý do khác.** Lượt này là warm-up của baseline ở RTT 300 ms và kết thúc vì hết giờ. Receiver dừng với `local discovery failed: read tcp …:9009: i/o timeout`.
-  - Đó là lỗi của croc v11.7.2. Sau khi vào relay, receiver hỏi sender địa chỉ LAN qua relay (`requestLocalIPs` trong `src/croc/croc.go`), và lần đọc câu trả lời bị hết giờ.
-  - Lỗi này không dính tới /dev/shm. Lượt hỏng vẫn được giữ trong dữ liệu và không được tính, như mọi lượt hỏng khác.
+
+## Lượt #7
+
+Lượt #7 hỏng cũng vì lần dọn. Lượt bắt đầu lúc 15:34:22.576Z và hết giờ sau 81,96 s (`wall_s`). Receiver dừng với `local discovery failed: read tcp …:9009: i/o timeout`. Trình tự:
+
+1. Harness khởi động receiver trước. Nó chỉ khởi động sender khi thấy mốc `relay-control-ready` trong tệp mốc của receiver (`wait_for_mark`), và chờ mốc này tối đa 15 s.
+2. Lần dọn lúc 15:34:23.024Z, 0,45 s sau khi lượt bắt đầu, xóa tệp mốc của receiver. Tệp đã được tạo từ mốc đầu tiên của receiver: `benchtiming` mở tệp khi ghi mốc đầu tiên. Từ đó receiver ghi tiếp vào tệp đã bị xóa, còn harness không thấy tệp nào.
+3. Receiver vào phòng trên relay, ghi `relay-control-ready` (`setConnection` trong `src/croc/client_state.go` của v11.7.2), rồi hỏi sender địa chỉ LAN qua relay (`requestLocalIPs` trong `src/croc/croc.go`). Nó chờ câu trả lời tối đa 5 s (`localProbeReadTimeout`). Sender chưa chạy nên không có câu trả lời, và receiver dừng với lỗi trên.
+4. Harness hết 15 s chờ mà không thấy mốc (`receiver_waited: false`), nên khởi động sender. Lúc đó receiver đã dừng, nên sender chờ trong phòng tới hết thời hạn của lượt (`sender_wall_s` 66,957 s; `timeout_s` 67 s).
+
+Như vậy, khi đo bình thường, giới hạn 5 s của croc v11.7.2 không gây lỗi: sender được khởi động ngay khi receiver ghi `relay-control-ready`. Lượt #7 là warm-up nên không vào thống kê. Lượt hỏng mà mất mốc thì không được chạy lại tự động, vì từ bản ghi không phân biệt được nó với một lượt hỏng thật. Khi user đo được linger thì trường hợp này không xảy ra.
 
 ## Cách sửa
 
