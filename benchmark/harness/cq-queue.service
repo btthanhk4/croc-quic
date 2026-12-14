@@ -1,0 +1,27 @@
+# Runs the jobs of /etc/cq-queue/jobs one after another, and again after a
+# reboot until every job is done (server_queue.py). Install on the lab host:
+#   sudo install -D -m 0755 benchmark/harness/server_queue.py /usr/local/lib/cq-queue/server_queue.py
+#   sudo ln -sf /usr/local/lib/cq-queue/server_queue.py /usr/local/sbin/cq-queue
+#   sudo install -D -m 0644 benchmark/harness/server-queue.jobs /etc/cq-queue/jobs
+#   sudo install -m 0644 benchmark/harness/cq-queue.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cq-queue
+# Then: sudo cq-queue status
+[Unit]
+Description=croc-quic lab queue: acceptance runs and experiments, one after another
+# Started after the units it stops while a job runs, so that none of them
+# comes up in the middle of a measurement after a reboot.
+After=time-sync.target croc-quic.service docker.service containerd.service
+StartLimitIntervalSec=3h
+StartLimitBurst=3
+
+[Service]
+Type=simple
+Environment=CQ_REPO=/home/ubuntu/croc-quic BENCH_USER=ubuntu PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /usr/local/lib/cq-queue/server_queue.py run
+SuccessExitStatus=129 143
+Restart=on-failure
+RestartSec=5min
+TimeoutStopSec=3min
+
+[Install]
+WantedBy=multi-user.target

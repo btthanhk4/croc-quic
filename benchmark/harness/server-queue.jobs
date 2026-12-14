@@ -1,0 +1,18 @@
+# Jobs of cq-queue.service on the lab host, run in this order; installed as
+# /etc/cq-queue/jobs. Format and what "done" means: server_queue.py.
+#
+# AC-6-8-lab and E2 ... E6 were started on 14/12/2026 at 15:07Z by cq-driver
+# (server-driver.sh); the queue skips what that run completes.
+AC-6-8-lab    acceptance  AC-6-lab AC-8-lab
+E2            campaign    E2
+E5            campaign    E5
+E3            campaign    E3
+E7            campaign    E7
+E4            campaign    E4
+E8            campaign    E8
+E1            campaign    E1
+E6            campaign    E6
+# AC-2 ... AC-5 and the RFC check of their captures, again on this host, so
+# that every acceptance check has also been made on the campaign's lab.
+AC-2-5-ec2    acceptance  AC-2 AC-3 AC-4 AC-5
+RFC-pcap-ec2  pcapcheck

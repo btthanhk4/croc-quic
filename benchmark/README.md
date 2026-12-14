@@ -13,6 +13,7 @@ Thư mục này chứa đủ thứ để đo lại từ đầu: cấu hình thí
 | `harness/bench.py` | chạy một thí nghiệm: kế hoạch, kiểm môi trường, các lượt đo, ghi dữ liệu thô |
 | `harness/campaign.sh` | chạy nhiều thí nghiệm liên tiếp, giữ đồng hồ suốt chiến dịch |
 | `harness/server-driver.sh` | driver đã chạy trên máy lab AWS: AC-6-lab, AC-8-lab rồi cả chiến dịch, trong lúc tạm dừng relay công khai, Docker và các timer định kỳ của máy |
+| `harness/server_queue.py`, `harness/server-queue.jobs`, `harness/cq-queue.service` | hàng đợi việc của máy lab AWS: chạy lần lượt các việc trong danh sách, bỏ qua việc đã có kết quả đầy đủ, tự chạy tiếp sau khi máy khởi động lại |
 | `harness/build-binaries.sh` | build `croc-baseline` và `croc-quic` cho harness |
 | `harness/devca.sh` | CA thử nghiệm cho relay trong lab (chế độ tin `--ca-cert`) |
 | `harness/source_manifest.py` | ghi trạng thái mã nguồn của một bộ binary: SHA-256 từng tệp đầu vào của `go build` và của hai binary (`results/build/`) |
@@ -83,13 +84,22 @@ Biến môi trường của harness:
 
 Dưới WSL, phải giữ phiên `wsl.exe` đã khởi động chiến dịch mở cho tới khi xong. Distro tắt vài giây sau khi phiên cuối cùng đóng, và mọi tiến trình trong đó dừng theo. Nếu bị ngắt, chạy lại đúng lệnh cũ. `bench.py --resume` sẽ chạy tiếp batch dở dang khi binary (SHA-256) và cấu hình giống lúc batch bắt đầu.
 
-Trên máy lab AWS, chiến dịch chạy như một service tạm thời của systemd, không phụ thuộc phiên SSH:
+Trên máy lab AWS, mọi việc chạy dưới systemd, không phụ thuộc phiên SSH. Chiến dịch được khởi động bằng một service tạm thời:
 
 ```bash
 sudo systemd-run --unit cq-driver -p RuntimeMaxSec=36h /bin/bash /home/ubuntu/driver.sh   # driver.sh = harness/server-driver.sh
 ```
 
-Driver dừng relay công khai (`croc-quic.service`), Docker và các timer định kỳ (apt, sysstat, logrotate, man-db…) để chúng không chạy chen vào lượt đo, rồi bật lại khi kết thúc, kể cả khi bị dừng giữa chừng (trừ SIGKILL). Log ở `/root/logs/driver.log`, `/root/logs/campaign.log`.
+Sau đó, mọi việc được xếp vào hàng đợi `cq-queue.service`. Đây là service được enable, nên nó chạy lại sau mỗi lần máy khởi động. Cách cài nằm ở đầu `harness/cq-queue.service`.
+
+```bash
+sudo cq-queue status                  # việc nào xong, đang chạy, còn lại; ước tính thời gian
+sudo tail -f /root/logs/queue.log     # nhật ký hàng đợi; log từng việc ở /root/logs/queue-<việc>.log
+sudoedit /etc/cq-queue/jobs           # thêm việc vào cuối; hàng đợi đang chạy sẽ đọc lại danh sách
+sudo systemctl stop cq-queue          # dừng; batch dở dang chạy tiếp khi hàng đợi chạy lại
+```
+
+Hàng đợi chạy từng việc một, theo thứ tự trong danh sách, và bỏ qua việc đã có kết quả đầy đủ trên máy này. Định nghĩa "đầy đủ" ở docstring của `server_queue.py`. Hàng đợi chờ khi `cq-driver` hay một lần chạy lab khác đang chạy. Trong lúc chạy việc, nó dừng relay công khai (`croc-quic.service`), Docker, các timer định kỳ (apt, sysstat, logrotate, man-db, fstrim…) và hoãn auto-refresh của snap, để không cái nào chạy chen vào lượt đo. Khi xong, nó bật lại những gì đã dừng, kể cả khi bị dừng giữa chừng (trừ SIGKILL; khi đó lần chạy sau sẽ bật lại). Driver cũng tự dừng và bật lại các dịch vụ như vậy. Log ở `/root/logs/driver.log`, `/root/logs/campaign.log`, `/root/logs/queue.log`.
 
 ## Lab
 
