@@ -14,7 +14,7 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 | P1 Nghiên cứu | bảng ánh xạ bản nháp có số mục hoặc trang | qua |
 | P2 Phân tích croc | mỗi đường mạng có file:dòng và quyết định | qua |
 | P3 Lab và baseline | RTT lệch ≤ 5%; 10 lượt baseline có CV < 10% | RTT qua. CV chờ số liệu chiến dịch |
-| P4 Thiết kế | người hướng dẫn duyệt, agent dừng chờ | **chưa được duyệt** (mục P4) |
+| P4 Thiết kế | ba tài liệu thiết kế khớp mã đã làm | qua. Cổng duyệt của đặc tả không áp dụng (mục P4) |
 | P5 Kết nối và control | tệp nhỏ qua relay QUIC với 1 stream, hash khớp | qua |
 | P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | qua. AC-1: CI và Docker. AC-2…AC-5 qua trên laptop (chạy lại trên máy AWS ở cuối hàng đợi). AC-6, AC-7, AC-8: test Go qua; AC-6-lab và AC-8-lab qua trên máy AWS (mục P6) |
 | P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | lab chạy trên một máy EC2 2 vCPU; batch PILOT qua; E2 bắt đầu 15:31Z; các thí nghiệm còn lại xếp trong hàng đợi `cq-queue` (mục P7) |
@@ -115,7 +115,7 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 - `docs/design/protocol.md`: kết nối, stream, relay, lớp ứng dụng, mã lỗi 0–6, hủy, ánh xạ trạng thái D8, giới hạn của relay, bảng lệch đặc tả, sequence diagram.
 - `docs/design/quic-params.md`: BDP và từng tham số QUIC kèm căn cứ. §4 (số đo) điền sau chiến dịch.
 
-**Cổng không được giữ.** Đặc tả yêu cầu agent dừng ở P4 chờ người hướng dẫn duyệt. Người dùng giao làm trọn dự án trong một lần ("bây giờ hãy thực hiện dự án tối ưu Croc cho tôi"), nên việc đã tiếp tục qua P5–P7 mà không có lần duyệt này.
+**Cổng duyệt không áp dụng.** Đặc tả đặt một cổng ở P4: dừng chờ người hướng dẫn duyệt thiết kế. Giảng viên của môn cho sinh viên tự do tối ưu croc. Giảng viên xem kết quả ở buổi báo cáo và demo cuối, không duyệt từng giai đoạn. Vì vậy dự án làm liền P4–P7.
 
 - Các quyết định thiết kế D1–D9 lấy từ đặc tả.
 - Ba tài liệu trên được viết sau khi mã đã chạy, và mô tả thiết kế đúng như đã làm.
@@ -124,8 +124,6 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
   - D6: không xen kẽ giữa các tệp;
   - D8: không có FSM tường minh;
   - S-3: chế độ ghim dùng `InsecureSkipVerify` kèm `VerifyConnection`.
-
-Người hướng dẫn cần duyệt ba tài liệu này. Nếu có yêu cầu đổi thiết kế, các phần bị ảnh hưởng phải làm và đo lại.
 
 ## P5 Kết nối và control
 

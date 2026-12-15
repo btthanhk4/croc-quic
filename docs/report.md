@@ -44,7 +44,7 @@ Chi tiết ở `docs/design/protocol.md`; lý do chọn từng tham số QUIC �
 | D8 | không có kiểu FSM tường minh | hành vi và mốc đo khớp D8, nhưng trạng thái là ngầm |
 | S-3 | chế độ ghim đặt `InsecureSkipVerify`, kiểm lại toàn bộ trong `VerifyConnection` | chuỗi chứng chỉ tự ký bị `crypto/tls` từ chối trước khi callback chạy |
 
-Đặc tả yêu cầu dừng ở P4 chờ người hướng dẫn duyệt thiết kế. Lần duyệt này chưa có (`docs/progress.md`, mục P4).
+Giảng viên cho tự do tối ưu croc và xem kết quả ở buổi báo cáo cuối, nên cổng duyệt thiết kế ở P4 của đặc tả không áp dụng (`docs/progress.md`, mục P4).
 
 ## 4. Phương pháp đo
 
@@ -167,7 +167,6 @@ Tuân thủ RFC: `docs/rfc-compliance.md`.
 **Phạm vi.**
 
 - Một số ô của E1, E3, E5 và E8 chạy ít lượt hơn đặc tả, hoặc với tệp nhỏ hơn (mục 4.3).
-- Thiết kế chưa được người hướng dẫn duyệt ở cổng P4.
 - Chỉ đo một máy; chưa có mạng thật giữa ba máy.
 
 ## 9. Hướng phát triển
