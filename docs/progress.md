@@ -314,7 +314,7 @@ Các bản tóm tắt dựng lại được bằng `benchmark/analysis/stall_rep
 - `docs/rfc-compliance.md`: 27 dòng, dòng 8 và 24 có số liệu chiến dịch.
 - `docs/research/paper-to-implementation.md`: đủ dòng cho H1–H6, QO, F, N, S, cột kết quả đã điền (AC-10).
 - `docs/report.md`: đầy đủ, gồm kết quả theo giả thuyết (§5) và tối ưu có căn cứ (§7).
-- Bản trình bày: `docs/bao-cao/` (báo cáo PDF), slide và kịch bản demo (`docs/demo.md`).
+- Bản trình bày: báo cáo PDF và slide (giữ ngoài repo vì có thông tin cá nhân của sinh viên), kịch bản demo `docs/demo.md`.
 
 ## Việc còn mở khác
 

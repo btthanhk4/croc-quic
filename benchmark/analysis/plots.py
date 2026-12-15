@@ -191,9 +191,14 @@ def plot_e1(s):
     axes[1].set_title("Goodput pha dữ liệu T4→T5")
     axes[1].set_ylabel("Mbit/s")
     axes[1].set_ylim(bottom=0)
+    axes[1].set_ylim(0, 112)
     reference_line(axes[1], 100, "giới hạn liên kết 100 Mbit/s")
+    sizes = sorted({x_of(c) for c in s["cells"]})
     for ax in axes:
-        log_x(ax, 10, lambda v, _: human_bytes(v))
+        log_x(ax, 10)
+        # tick at the file sizes measured, not at powers of ten bytes
+        ax.set_xticks(sizes)
+        ax.set_xticklabels([human_bytes(v).replace(" ", "\n") for v in sizes])
         ax.set_xlabel("kích thước tệp (log)")
         style(ax)
     has = legend_below(fig, axes, 2)
@@ -256,8 +261,9 @@ def plot_e4(s):
     rates = sorted({c["point"]["rate_mbit"] for c in s["cells"]})
     axes[0].plot(rates, rates, color=INK2, linewidth=1.1, linestyle=(0, (6, 4)), zorder=1)
     if rates:
-        axes[0].annotate("goodput = tốc độ liên kết", xy=(rates[-1], rates[-1]), xytext=(-4, -2),
-                         textcoords="offset points", ha="right", va="top", color=INK2, fontsize=8.5)
+        mid = math.sqrt(rates[0] * rates[-1])
+        axes[0].annotate("goodput = tốc độ liên kết", xy=(mid, mid), xytext=(-8, 8),
+                         textcoords="offset points", ha="right", va="bottom", color=INK2, fontsize=8.5)
     draw_lines(axes[0], data)
     axes[0].set_title("Goodput pha dữ liệu")
     axes[0].set_ylabel("Mbit/s (log)")
