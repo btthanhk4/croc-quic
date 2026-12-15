@@ -21,7 +21,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import FuncFormatter, NullMinorFormatter  # noqa: E402
+from matplotlib.ticker import FuncFormatter, NullFormatter  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BENCH = os.path.dirname(HERE)
@@ -167,7 +167,7 @@ def finish(fig, exp, name, title, subtitle, has_legend):
 
 def log_x(ax, base=10, fmt=None):
     ax.set_xscale("log", base=base)
-    ax.xaxis.set_minor_formatter(NullMinorFormatter())
+    ax.xaxis.set_minor_formatter(NullFormatter())
     if fmt:
         ax.xaxis.set_major_formatter(FuncFormatter(fmt))
 

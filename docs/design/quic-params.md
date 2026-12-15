@@ -124,3 +124,49 @@ Lab không sửa lỗi này. Thay vào đó:
 Giới hạn này được ghi ở `docs/report.md`.
 
 Mọi số liệu ở mục 4.2 trở đi lấy từ các batch chạy sau khi đã sửa (a)–(c).
+
+### 4.2. Số đo của chiến dịch (E5, E6, E7, E2)
+
+Số liệu lấy từ `benchmark/results/processed/<EXP>/summary.md` của các batch trên máy EC2. Quy tắc kết luận ở `report.md` §4.3.
+
+**Kích thước chunk (E6, batch `20261214-210203`).** Tệp 100 MiB, RTT 20 ms, 100 Mbit/s, N = 4.
+
+| Chunk | Tổng (ms) | CPU-giây/GiB | P95 chờ chunk | RSS receiver |
+|---|---|---|---|---|
+| 32 KiB | 9 014 | 32,89 | 6,7 ms | 34,7 MiB |
+| 64 KiB | 9 007 | 31,35 | 15,3 ms | 34,7 MiB |
+| 256 KiB | 9 005 | 31,21 | 74,6 ms | 34,7 MiB |
+| 1 MiB | 9 005 | 30,92 | 339 ms | 34,7 MiB |
+| 4 MiB | 9 014 | 31,14 | 1 386 ms | 39,6 MiB |
+| 8 MiB | 9 026 | 31,94 | 2 789 ms | 62,7 MiB |
+
+- Tổng thời gian không phân biệt được.
+- CPU giảm 5,1–6,0% ở 256 KiB–4 MiB, vừa qua ngưỡng 5%.
+- Đổi lại, chờ chunk tăng tới 414 lần, và RSS tăng từ 4 MiB.
+- Quyết định: giữ `--chunk-size` 32 KiB.
+
+**GSO (E7, batch `20261214-171000`).** Tệp 1 GiB, RTT 1 ms, 1 Gbit/s. Với croc-quic, đi từ không GSO sang có GSO:
+
+- tổng thời gian ngắn hơn 20,2%;
+- goodput tăng 26,2% (718,1 → 906,5 Mbit/s);
+- CPU-giây/GiB giảm 20,4% (22,01 → 17,52).
+
+Cả ba đều khác biệt. Quyết định: giữ mặc định của quic-go, tức GSO bật khi kernel hỗ trợ. Lab chỉ tắt GSO để cố định một biến số.
+
+**Số stream (E5, batch `20261214-160054`).** Tệp 20 MiB, RTT 20 ms.
+- Không mất gói: N = 1…32 cho goodput 94,6–94,8 Mbit/s. N = 4 tốn 37,4 CPU-giây/GiB, N = 1 tốn 43,0.
+- Mất gói 1%: N stream trong một kết nối không tăng goodput (30,4–35,1 Mbit/s), vì mọi stream chung một cwnd. N kết nối thì có tăng: 93,5 Mbit/s ở N = 4.
+- Quyết định: giữ `--streams` 4 làm mặc định.
+
+**Flow control (E2, batch `20261214-153129`).** Ở RTT 300 ms, 100 Mbit/s (BDP 3,75 MB), croc-quic đạt 88,3 Mbit/s, trong khi iperf3 TCP trên cùng đường đạt 66,7 Mbit/s. Cửa sổ 512 KiB → 16 MiB mỗi stream không phải nút cổ chai.
+
+**pprof (E7, `profiles/`, có GSO).**
+
+| Hàm | receiver croc-quic | sender croc-quic |
+|---|---|---|
+| syscall | 33% | 22% |
+| AES-GCM | 13% | 20% |
+| đóng gói QUIC (cộng dồn) | — | 39% |
+
+Ở receiver, phần syscall là `recvmsg` cho từng gói, vì quic-go không dùng GRO khi nhận. Tổng CPU của receiver croc TCP chỉ bằng 23% receiver croc-quic.
+

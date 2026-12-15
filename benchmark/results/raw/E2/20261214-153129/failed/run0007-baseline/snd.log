@@ -1,0 +1,13 @@
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+On the other computer, run:
+  croc --relay 10.10.1.2:9009 --pass bench-relay-pass 4435-vqkjyc-dpypyg-gxnqxm
+
+Or open:
+  https://getcroc.com/?code=4435-vqkjyc-dpypyg-gxnqxm&relay=10.10.1.2%3A9009
+                                 Sending 0 files (100.0 MB)                                 Sending '100MiB.bin' (100.0 MB)

@@ -1,4 +1,4 @@
 tcpdump: listening on va-rly, link-type EN10MB (Ethernet), snapshot length 96 bytes
-16641 packets captured
-16656 packets received by filter
+16112 packets captured
+16112 packets received by filter
 0 packets dropped by kernel

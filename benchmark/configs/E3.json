@@ -71,7 +71,7 @@
       "quic rtt100-loss1": 451,
       "quic rtt100-loss5": 891
     },
-    "written": "2026-12-14T09:00:20+00:00"
+    "written": "2026-12-14T16:25:15+00:00"
   },
   "notes": [
     "Scope: 20 MiB instead of 100 MiB. Loss-limited TCP at 5% and RTT 100 ms reaches about 0.3 MB/s (Mathis), so a 100 MiB run would take about 6 minutes; goodput is a steady-state rate, so the smaller file changes run time, not the comparison."

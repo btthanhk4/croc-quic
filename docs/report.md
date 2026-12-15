@@ -1,10 +1,18 @@
 # Báo cáo croc-quic: thay TCP bằng QUIC trong croc v11.7.2
 
-> **Trạng thái:** bản nháp, viết trong lúc chiến dịch đo E1–E8 đang chạy. Mục 5 (kết quả theo giả thuyết) và mục 7 (tối ưu có căn cứ) sẽ được điền khi có số liệu. Mọi con số trong báo cáo trỏ được tới một tệp trong `benchmark/results/`.
+> Mọi con số trong báo cáo trỏ được tới một tệp trong `benchmark/results/`. Bảng đầy đủ của từng thí nghiệm ở `benchmark/results/processed/<EXP>/summary.md`, biểu đồ ở `benchmark/plots/<EXP>/`.
 
 ## 1. Tóm tắt
 
-*(Viết sau khi có kết quả chiến dịch.)*
+croc-quic thay mọi kết nối TCP của croc v11.7.2 bằng QUIC v1 (quic-go v0.66.0). Mỗi client mở đúng một kết nối QUIC tới relay cho cả phiên, chở một stream điều khiển và N stream dữ liệu. Relay chỉ cần một cổng UDP thay vì 5 cổng TCP. PAKE, mã hóa đầu-cuối và kiểm hash của croc giữ nguyên.
+
+Cả 10 tiêu chí nghiệm thu đạt. Chiến dịch đo chạy 1.198 lượt, trong đó 995 lượt đo, trên một máy EC2, với hai hệ thống trong cùng một lab mạng giả lập. Kết quả chính:
+
+- **Thiết lập phiên nhanh hơn 30–36%** ở RTT 20–200 ms. croc-quic tiết kiệm đúng 2 RTT ở pha vào relay và ghép đôi; pha PAKE giữa hai peer như nhau ở hai hệ thống.
+- **Đường trễ cao, không mất gói: nhanh và ổn định hơn.** Ở RTT 100–300 ms, tổng thời gian truyền 100 MiB ngắn hơn 7–13%. Hệ số biến thiên giữa các lượt là 0,0%, so với 9–14% của croc TCP.
+- **Mất gói từ 1% trở lên: chậm hơn 29–105%.** Bốn stream đi chung một kết nối nên chịu chung một bộ điều khiển tắc nghẽn. Khi tách thành N kết nối QUIC (chế độ thử nghiệm), croc-quic lại nhanh hơn croc TCP 12–56% ở mất gói 1%.
+- **Giá phải trả là CPU.** Ở 100 Mbit/s, croc-quic tốn 33,2 CPU-giây mỗi GiB, gấp 3,6 lần croc TCP. Relay chiếm 43% phần này, vì phải giải mã rồi mã hóa lại mọi gói. Ở 1 Gbit/s trên máy 2 vCPU, goodput thấp hơn 22%.
+- **Tệp 1 MiB nhanh hơn 16%.** Với tệp lớn (tới 5 GiB) và nhiều tệp nhỏ, hai hệ thống không phân biệt được.
 
 ## 2. Bài toán và phạm vi
 
@@ -114,44 +122,189 @@ Trên EC2 gặp thêm một lỗi.
 
 ## 5. Kết quả theo giả thuyết
 
-*(Chờ số liệu chiến dịch. Mỗi giả thuyết sẽ có bảng median kèm CI 95%, chênh lệch Δ và kết luận theo quy tắc ở 4.3, cùng biểu đồ ở `benchmark/plots/`.)*
+Mọi ô có từ 10 lượt đo, trừ các ô rút gọn ở mục 4.3. Không lượt đo nào thất bại. Không lượt nào bị xáo trộn đồng hồ hay giới hạn ghi đĩa. Lượt đo duy nhất bị máy chủ làm xáo trộn (E2, RTT 50 ms, mục 4.4) đã được đo lại. Trong các bảng, "Δ" là lợi ích của croc-quic so với croc TCP: dương là croc-quic tốt hơn. Kết luận theo quy tắc ở mục 4.3.
 
 | Giả thuyết | Thí nghiệm | Kết quả |
 |---|---|---|
-| H1: thiết lập phiên nhanh hơn, chênh lệch tăng theo RTT | E2 (E1, E8 phụ) | chờ |
-| H2: ở RTT ≥ 50 ms, QUIC 4 stream không chậm hơn TCP 4 kết nối | E2 | chờ |
-| H3: ở mất gói ≥ 1%, QUIC có thể thua vì chỉ có một cwnd | E3, E5 | chờ |
-| H4: ở mất gói 1%, chờ chunk P95 với 4 stream thấp hơn với 1 stream | E5 | chờ |
-| H5: QUIC tốn nhiều CPU mỗi GiB hơn; ở 1 Gbit/s CPU có thể là nút cổ chai | E4, E7 | chờ |
-| H6: relay cần 1 cổng UDP thay vì 5 cổng TCP; mỗi client giữ 1 kết nối | AC-3 | đạt: relay chỉ nghe UDP 9009; mỗi client đúng 1 socket UDP; 0 socket TCP (`benchmark/results/acceptance/AC-3/result.json`) |
+| H1: thiết lập phiên nhanh hơn, chênh lệch tăng theo RTT | E2 (E1, E8 phụ) | **đạt** ở RTT 1–200 ms; ở 300 ms chênh lệch nhỏ lại (mục 5.1) |
+| H2: ở RTT ≥ 50 ms, QUIC 4 stream không chậm hơn TCP 4 kết nối | E2, E3 | **đạt**: không chậm hơn ở 50 ms, nhanh hơn 7–16% ở 100–300 ms |
+| H3: ở mất gói ≥ 1%, QUIC có thể thua vì chỉ có một cwnd | E3, E5 | **đạt**: chậm hơn 29–105%; N kết nối QUIC thì không thua |
+| H4: ở mất gói 1%, chờ chunk P95 với 4 stream thấp hơn với 1 stream | E5 | **bác bỏ** với 1 kết nối × 4 stream (tăng 24%); đúng với 4 kết nối QUIC (giảm 61%) |
+| H5: QUIC tốn nhiều CPU mỗi GiB hơn; ở 1 Gbit/s CPU có thể là nút cổ chai | E4, E7, pprof | **đạt**: gấp 3,6 lần ở 100 Mbit/s; ở 1 Gbit/s goodput thấp hơn 22% |
+| H6: relay cần 1 cổng UDP thay vì 5 cổng TCP; mỗi client giữ 1 kết nối | AC-3 | **đạt**: relay chỉ nghe UDP 9009; mỗi client đúng 1 socket UDP; 0 socket TCP (`benchmark/results/acceptance/AC-3/result.json`) |
+
+### 5.1. H1: thiết lập phiên (E2)
+
+Thiết lập phiên = T3 − T0, từ lúc sender bắt đầu quay số tới khi PAKE với peer xong. Tệp 100 MiB, 100 Mbit/s, không mất gói (`processed/E2/summary.md`, biểu đồ `plots/E2/e2-rtt.png`).
+
+| RTT | croc TCP (ms) | croc-quic (ms) | tiết kiệm (ms) | tiết kiệm (RTT) | Δ | kết luận |
+|---|---|---|---|---|---|---|
+| 1 ms | 37,1 | 34,9 | 2,2 | 2,2 | 6,0% | khác biệt |
+| 20 ms | 136,9 | 96,6 | 40,3 | 2,0 | 29,5% | khác biệt |
+| 50 ms | 299,5 | 199,4 | 100,0 | 2,0 | 33,4% | khác biệt |
+| 100 ms | 574,9 | 374,3 | 200,6 | 2,0 | 34,9% | khác biệt |
+| 200 ms | 1 125 | 724,7 | 400,5 | 2,0 | 35,6% | khác biệt |
+| 300 ms | 1 374 | 1 075 | 299,3 | 1,0 | 21,8% | khác biệt |
+
+- **Chỗ tiết kiệm.** Tách theo mốc, toàn bộ phần tiết kiệm nằm ở đoạn T0 → T2, từ lúc quay số tới khi nhận được message đầu tiên của peer. Đoạn này gồm bắt tay với relay và vào room. Ở RTT 100 ms, croc TCP mất 366,4 ms, croc-quic mất 165,3 ms.
+- **PAKE.** Đoạn T2 → T3 gần như bằng nhau: 208,6 và 209,0 ms.
+- **Bắt tay tầng vận chuyển.** Riêng phần này, QUIC lâu hơn TCP khoảng 5 ms ở mọi RTT. Lý do là bắt tay QUIC gồm cả TLS 1.3, còn TCP chỉ có SYN/SYN-ACK. Phần lợi đến từ chỗ croc-quic gộp xác thực relay vào TLS và cho stream dữ liệu vào room ngay, không bắt tay lại với relay (`protocol.md` §3).
+- **Ở RTT 300 ms,** đoạn ghép đôi của croc TCP chỉ dài hơn ở 200 ms có 49 ms (765 so với 716 ms), nên chênh lệch còn 1 RTT. Chưa xác định được nguyên nhân phía croc TCP. Vì vậy "chênh lệch tăng theo RTT" đúng từ 1 tới 200 ms, nhưng không đúng ở điểm 300 ms.
+- **Kiểm chứng phụ.** E1 và E8 lặp lại điểm 20 ms với tệp và bộ tệp khác, và cho cùng mức setup: 133–147 ms ở croc TCP, 92–105 ms ở croc-quic. Với tệp 1 MiB, phần tiết kiệm này làm tổng thời gian ngắn hơn 16% (329 so với 276 ms).
+
+### 5.2. H2: đường trễ cao, không mất gói (E2, E3)
+
+| RTT | Tổng, croc TCP (ms) | Tổng, croc-quic (ms) | Δ tổng | Goodput TCP / QUIC (Mbit/s) | CV tổng, TCP / QUIC | kết luận |
+|---|---|---|---|---|---|---|
+| 20 ms | 9 044 | 9 015 | 0,3% | 95,4 / 95,2 | 0,0% / 0,0% | không phân biệt được |
+| 50 ms | 9 484 | 9 280 | 2,2% | 93,9 / 94,8 | 2,4% / 0,0% | không phân biệt được |
+| 100 ms | 10 442 | 9 753 | 6,6% | 89,4 / 93,7 | 11,1% / 0,0% | croc-quic tốt hơn |
+| 200 ms | 12 186 | 10 761 | 11,7% | 82,8 / 91,1 | 9,1% / 0,0% | croc-quic tốt hơn |
+| 300 ms | 13 490 | 11 809 | 12,5% | 78,4 / 88,3 | 13,7% / 0,0% | croc-quic tốt hơn |
+
+- **Hai nguồn lợi.** Một phần đến từ thiết lập phiên (H1). Phần lớn hơn đến từ pha dữ liệu. Ở 200 và 300 ms, goodput cao hơn 10,0% và 12,6% (khác biệt).
+- **Độ ổn định.** croc TCP dao động mạnh giữa các lượt ở RTT ≥ 100 ms: CI95 của tổng thời gian ở 300 ms là [12 337; 15 731] ms. croc-quic gần như tất định.
+- **E3 lặp lại kết quả này** ở RTT 100 ms với tệp 20 MiB: tổng thời gian ngắn hơn 16,2%, goodput cao hơn 14,2% (`processed/E3/summary.md`, ô `rtt100-loss0`).
+
+### 5.3. H3: mất gói (E3, E5)
+
+Mất gói chỉ đặt trên chặng relay → receiver. Tệp 20 MiB, RTT 20 ms, 100 Mbit/s, N = 4 (`plots/E3/e3-loss.png`).
+
+| Mất gói | Tổng, croc TCP (ms) | Tổng, croc-quic (ms) | Δ tổng | Goodput TCP / QUIC (Mbit/s) | kết luận |
+|---|---|---|---|---|---|
+| 0,1% | 2 023 | 1 956 | 3,3% | 93,6 / 94,7 | không phân biệt được |
+| 0,5% | 2 600 | 2 779 | −6,9% | 73,3 / 64,7 | không phân biệt được |
+| 1% | 3 085 | 4 643 | −50,5% | 58,8 / 37,8 | croc-quic kém hơn |
+| 2% | 4 972 | 8 475 | −70,5% | 36,3 / 20,2 | croc-quic kém hơn |
+| 5% | 9 877 | 12 736 | −28,9% | 17,4 / 13,4 | croc-quic kém hơn |
+| 1%, RTT 100 ms | 13 581 | 27 789 | −104,6% | 13,4 / 6,2 | croc-quic kém hơn |
+
+E5 tách được nguyên nhân (`plots/E5/e5-parallel.png`). Ở mất gói 1%, goodput tính bằng Mbit/s như sau:
+
+| N | croc TCP, N kết nối | croc-quic, 1 kết nối × N stream | QUIC, N kết nối × 1 stream |
+|---|---|---|---|
+| 1 | 17,1 | 34,2 | 36,7 |
+| 2 | 30,9 | 35,1 | 72,9 |
+| 4 | 51,0 | 32,1 | 93,5 |
+| 8 | 82,2 | 31,4 | 93,8 |
+| 16 / 32 | — | 30,8 / 30,4 | 92,4 / 92,8 |
+
+- **Với 1 luồng,** QUIC nhanh gấp đôi TCP: 34,2 so với 17,1 Mbit/s.
+- **croc TCP mở thêm kết nối,** nên goodput tăng gần tuyến tính theo N. Mỗi kết nối TCP có cwnd riêng, nên một lần mất gói chỉ làm một kết nối giảm tốc.
+- **Thêm stream trong một kết nối QUIC thì không giúp gì.** Mọi stream chung một cwnd, nên mỗi lần mất gói làm cả bốn stream cùng giảm tốc.
+- **Tách thành N kết nối QUIC (`--experiment-conn-per-stream`),** goodput đạt 93,5 Mbit/s ở N = 4. Tổng thời gian khi đó ngắn hơn croc TCP 43% (khác biệt).
+- **Kết luận.** Điểm yếu nằm ở chỗ dùng một cwnd cho cả phiên, không nằm ở QUIC hay ở Reno của quic-go. Khi không mất gói, ba cách chia luồng cho cùng goodput (94,6–95,5 Mbit/s).
+
+### 5.4. H4: thời gian chờ chunk (E5)
+
+Chờ chunk là khoảng giữa hai lần receiver hoàn tất chunk liên tiếp. Mỗi lượt có khoảng 640 chunk 32 KiB. P95 tính trong từng lượt, rồi lấy trung vị qua 10 lượt. Đây là P95 của các khoảng chờ trong một lượt, không phải P95 qua các lượt.
+
+Ở mất gói 1%, so N = 1 với N = 4:
+
+| Hệ thống | P95 chờ chunk, N = 1 | N = 4 | kết luận |
+|---|---|---|---|
+| croc TCP | 30,7 ms | 14,0 ms | giảm 54,5%, khác biệt |
+| croc-quic (1 kết nối × N stream) | 18,4 ms | 22,7 ms | **tăng 23,5%**, khác biệt |
+| QUIC, N kết nối | 18,0 ms | 7,0 ms | giảm 61,0%, khác biệt |
+
+- **H4 bác bỏ với thiết kế mặc định.** Trong một kết nối, các stream tránh được nghẽn đầu hàng (head-of-line blocking) của nhau. Nhưng bốn stream cùng chia một cwnd đã bị thu nhỏ, nên mỗi stream nhận dữ liệu chậm hơn, và khoảng chờ dài hơn.
+- **Ưu thế stream của [P1] chỉ hiện ra khi mỗi luồng có cwnd riêng.** Khi không mất gói, chờ chunk của croc-quic cao hơn croc TCP: 7,2 so với 3,9 ms ở điểm mặc định của E1. Lý do là bốn stream xen kẽ nhau trên một kết nối.
+
+### 5.5. H5: CPU (E2, E4, E7, pprof)
+
+CPU-giây mỗi GiB của cả ba nút, theo trung vị:
+
+| Điểm | croc TCP | croc-quic | Tỷ lệ | Goodput TCP / QUIC (Mbit/s) | CPU cả máy bận, TCP / QUIC |
+|---|---|---|---|---|---|
+| E2, 100 Mbit/s, RTT 20 ms | 9,13 | 33,20 | 3,6× | 95,4 / 95,2 | 7,0% / 19,0% |
+| E4, 500 Mbit/s | 5,33 | 27,28 | 5,1× | 444,4 / 468,0 | 15,3% / 67,2% |
+| E4, 1000 Mbit/s | 5,01 | 26,03 | 5,2× | 808,7 / 628,0 | 23,0% / 78,8% |
+| E7, 1 Gbit/s, có GSO và offload | 2,67 | 17,52 | 6,6× | 793,1 / 906,5 | 12,7% / 89,7% |
+| E7, 1 Gbit/s, không GSO, không offload | 3,64 | 22,01 | 6,0× | 827,0 / 718,1 | 23,5% / 89,6% |
+
+Tách theo nút ở E2, RTT 20 ms, đơn vị CPU-giây/GiB:
+
+| Nút | croc TCP | croc-quic |
+|---|---|---|
+| sender | 1,40 | 7,62 |
+| relay | 0,72 | 14,13 |
+| receiver | 7,12 | 11,40 |
+
+- **Relay** chiếm 43% CPU của croc-quic. Relay QUIC kết thúc hai kết nối, nên phải giải mã từng gói của chặng vào rồi mã hóa lại cho chặng ra. Relay TCP chỉ chép byte.
+- **pprof ở E7** (`raw/E7/20261214-171000/profiles/`, có GSO):
+  - receiver croc-quic: syscall chiếm 33% thời gian CPU. Mỗi gói UDP là một lần `recvmsg`, vì quic-go không dùng GRO khi nhận. AES-GCM chiếm 13%.
+  - sender: syscall chiếm 22%, AES-GCM 20%, đóng gói QUIC 39% (cộng dồn).
+  - receiver croc TCP: tổng CPU chỉ bằng 23% receiver croc-quic.
+  - Đây đúng là các nguồn chi phí mà [P2] chỉ ra: xử lý gói ở user space, nhận từng gói, ACK do ứng dụng sinh.
+- **Ở 1 Gbit/s,** goodput của croc-quic thấp hơn croc TCP 22% (E4, khác biệt). CPU cả máy bận 79%, trên máy 2 vCPU dùng chung cho ba nút.
+- **Ở E7, GSO quyết định kết quả.** Có GSO, croc-quic đạt 906,5 Mbit/s, không phân biệt được với croc TCP. Không có GSO, croc-quic kém hơn 13,2%.
+- **Giới hạn của kết luận.** Không ô nào vượt ngưỡng đánh dấu 90%, nhưng E7 của croc-quic sát ngưỡng (89,7%). Vì vậy goodput ở 1 Gbit/s phản ánh giới hạn CPU của máy đo (mục 8), không phải giới hạn của giao thức.
 
 ## 6. Nghiệm thu
 
 | AC | Kết quả | Bằng chứng |
 |---|---|---|
 | AC-1 | CI xanh: gofmt, vet, staticcheck, build, `go test ./...`, `go test -race ./...`, 0 data race. Build từ Dockerfile, với image gốc ghim bằng digest: đạt; `docker compose` truyền 20 MiB qua relay, hash khớp | `benchmark/results/ci/20261214-131544/`; `acceptance/AC-1-docker/` |
-| AC-2 | đạt: 0 gói TCP trên mọi giao diện của lab | `benchmark/results/acceptance/AC-2/` |
-| AC-3 | đạt | `acceptance/AC-3/` |
+| AC-2 | đạt trên máy EC2: 0 gói TCP trên mọi giao diện của lab; chỉ QUIC v1, không 0-RTT, Initial của client ≥ 1200 byte, khuếch đại ≤ 3 lần (`RFC-pcap/result.json`) | `benchmark/results/acceptance/AC-2/` |
+| AC-3 | đạt: relay chỉ nghe UDP 9009, mỗi client 1 socket UDP, 0 socket TCP | `acceptance/AC-3/` |
 | AC-4 | đạt: chỉ mở UDP 9009, truyền thành công, hash khớp | `acceptance/AC-4/` |
-| AC-5 | đạt: chặn UDP 9009, sender thoát mã 1 sau 5,2 s, thông báo nêu UDP và QUIC, 0 gói SYN | `acceptance/AC-5/` |
+| AC-5 | đạt: chặn UDP 9009, sender thoát mã 1 sau 5,0 s, thông báo nêu UDP và QUIC, 0 gói SYN | `acceptance/AC-5/` |
 | AC-6 | đạt. Test Go đạt. Trong lab trên máy EC2: tệp 5 GiB có SHA-256 khớp; ngắt ở khoảng 50% bằng kill receiver, kill relay hoặc Ctrl-C, chạy lại cùng mã thì chỉ chuyển phần còn thiếu và hash khớp; receiver thoát 0,10 s sau Ctrl-C ở sender | CI ở trên; `acceptance/AC-6-lab/` |
 | AC-7 | đạt (test Go) | CI ở trên |
 | AC-8 | đạt. goleak và fd: đạt (test Go). VmHWM khi gửi 5 GiB so với 100 MiB: sender 1,008 lần, receiver 1,016 lần (ngưỡng 1,2); fd của relay về đúng mức nghỉ | CI ở trên; `acceptance/AC-8-lab/` |
-| AC-9 | chờ chiến dịch | |
-| AC-10 | bảng ánh xạ đủ dòng; cột kết quả điền dần | `docs/research/paper-to-implementation.md` |
+| AC-9 | đạt: E1–E8 chạy đủ, 1.198 lượt, 995 lượt đo, 0 lượt đo thất bại; mọi bảng và biểu đồ dựng lại từ dữ liệu thô bằng hai lệnh ở mục 10 | `benchmark/results/raw/`, `processed/`, `benchmark/plots/` |
+| AC-10 | đạt: mỗi giả thuyết và yêu cầu có một dòng, từ nguồn tới cài đặt, cách kiểm và kết quả | `docs/research/paper-to-implementation.md` |
+
+AC-2…AC-5 chạy trên laptop trước, rồi chạy lại trên máy EC2 sau chiến dịch (21:19Z 14/12/2026). Các tệp trong `acceptance/` là của lần chạy trên EC2 (`environment-AC-2-5-ec2.json`).
 
 Tuân thủ RFC: `docs/rfc-compliance.md`.
 
 ## 7. Tối ưu có căn cứ
 
-*(Chờ số liệu chiến dịch: pprof của E7, chọn kích thước chunk từ E6, qlog ở những điểm QUIC kém baseline.)*
+Mỗi quyết định dưới đây dựa trên số đo trước và sau trong cùng lab.
+
+**1. Giữ GSO bật khi gửi (E7).** quic-go dùng UDP GSO nếu kernel hỗ trợ, và croc-quic giữ mặc định này. Lab tắt GSO ở E1–E6 để chỉ còn một biến số. Ở 1 Gbit/s, bật GSO cùng offload của veth cho kết quả:
+
+| Chỉ số | Không GSO | Có GSO | Δ | kết luận |
+|---|---|---|---|---|
+| Tổng thời gian 1 GiB | 12 496 ms | 9 970 ms | 20,2% | khác biệt |
+| Goodput | 718,1 Mbit/s | 906,5 Mbit/s | 26,2% | khác biệt |
+| CPU-giây/GiB | 22,01 | 17,52 | 20,4% | khác biệt |
+
+**2. Giữ chunk 32 KiB (E6).** Quét chunk từ 32 KiB tới 8 MiB, tệp 100 MiB, RTT 20 ms:
+
+| Chunk | Tổng (ms) | CPU-giây/GiB | P95 chờ chunk | RSS receiver |
+|---|---|---|---|---|
+| 32 KiB | 9 014 | 32,89 | 6,7 ms | 34,7 MiB |
+| 64 KiB | 9 007 | 31,35 | 15,3 ms | 34,7 MiB |
+| 256 KiB | 9 005 | 31,21 | 74,6 ms | 34,7 MiB |
+| 1 MiB | 9 005 | 30,92 | 339 ms | 34,7 MiB |
+| 4 MiB | 9 014 | 31,14 | 1 386 ms | 39,6 MiB |
+| 8 MiB | 9 026 | 31,94 | 2 789 ms | 62,7 MiB |
+
+- Tổng thời gian không phân biệt được ở mọi cỡ chunk.
+- Chunk lớn chỉ giảm CPU 5–6%, vừa chạm ngưỡng 5%.
+- Đổi lại, khoảng chờ giữa hai chunk tăng tới 400 lần, thanh tiến trình nhảy thô hơn, và một lần ngắt làm mất nhiều dữ liệu hơn khi chạy lại. Từ 4 MiB, RSS của receiver còn tăng.
+- Vì vậy giữ 32 KiB, đúng chunk của croc v11.
+
+**3. Giữ 4 stream mặc định; dùng N kết nối khi mạng mất gói (E5).**
+- Khi không mất gói, N từ 1 tới 32 cho cùng goodput, và N = 4 tốn ít CPU hơn N = 1 (37,4 so với 43,0 CPU-giây/GiB).
+- Khi mất gói 1%, chế độ N kết nối có sẵn (`--experiment-conn-per-stream`) nhanh gấp 2,7 lần chế độ mặc định.
+- Chế độ này không làm mặc định vì hai lý do. Nó tốn thêm CPU: 52,3 so với 37,4 CPU-giây/GiB khi không mất gói. Nó cũng bỏ nguyên tắc một kết nối mỗi client (H6).
+- Đây là tối ưu nên làm tiếp: tự chuyển sang nhiều kết nối khi phát hiện mất gói (mục 9).
+
+**4. Cửa sổ flow control (`quic-params.md` §2).** Cửa sổ đủ cho đường trễ cao: ở RTT 300 ms, croc-quic đạt 88,3 Mbit/s, trong khi iperf3 TCP trên cùng đường chỉ đạt 66,7 Mbit/s (`batch.json` của E2, `verification`).
+
+**5. Lab.** Lần chẩn đoán đầu tiên tìm ra các lỗi của môi trường đo, không phải của croc-quic (mục 4.4, `quic-params.md` §4.1). Các lỗi đó được sửa trước khi chạy chiến dịch.
 
 ## 8. Hạn chế
 
 **Môi trường đo.**
 
 - Lab là ba namespace trong một máy ảo EC2, không phải ba máy thật. Các nút chia nhau bộ nhớ, đĩa và CPU của máy đó. E7 đo trên veth, nên kết quả về offload chỉ nói về đường xử lý phần mềm của kernel.
-- **CPU dùng chung.** Máy EC2 chỉ có 2 vCPU, là hai luồng của cùng một nhân vật lý, và đó là cấu hình lớn nhất có được cho dự án. Lab thiết kế cho mỗi nút 2 CPU riêng. Ở đây sender, relay và receiver dùng chung cả hai vCPU, nên một nút bận CPU làm chậm cả hai nút kia. Ở tốc độ cao (E4 ở 500 và 1000 Mbit/s, E7 ở 1 Gbit/s), goodput đo được là giới hạn CPU của máy, không phải của giao thức. Bất lợi này nặng hơn với QUIC, vì relay của nó mã hóa lại mọi gói. Những ô có CPU cả máy bận ≥ 90% (trung vị) được đánh dấu trong `summary.md`, và không được dùng để kết luận về giao thức.
+- **CPU dùng chung.** Máy EC2 chỉ có 2 vCPU, là hai luồng của cùng một nhân vật lý, và đó là cấu hình lớn nhất có được cho dự án. Lab thiết kế cho mỗi nút 2 CPU riêng. Ở đây sender, relay và receiver dùng chung cả hai vCPU, nên một nút bận CPU làm chậm cả hai nút kia. Bất lợi này nặng hơn với QUIC, vì relay của nó mã hóa lại mọi gói.
+  - Không ô nào vượt ngưỡng đánh dấu (CPU cả máy bận ≥ 90%, trung vị).
+  - Nhưng croc-quic bận 79% ở E4 1000 Mbit/s và 89,7% ở E7, nên goodput ở 1 Gbit/s được đọc là giới hạn CPU của máy đo (mục 5.5).
 - Máy "flex" của EC2 không bảo đảm toàn bộ CPU mọi lúc. Steal được ghi theo từng lượt (`host_cpu.steal_pct`).
 - Trên laptop, receiver thỉnh thoảng đứng hình khi ghi tệp, vì luồng ghi chờ khóa inode hoặc đĩa VHDX khựng (`quic-params.md` §4.1 (d)). Chưa rõ hiện tượng này có xảy ra trên đĩa EBS của máy EC2 hay không. Hai hệ thống ghi tệp theo cùng một cách, nên đều có thể gặp. Kết quả dựa trên median, ít nhạy với vài lượt chậm.
 - RSS đỉnh của sender và receiver trong dữ liệu chiến dịch lấy từ `wait4` và chỉ là cận trên (không bao giờ dưới khoảng 30 MiB của bản fork từ harness Python). AC-8 đo RAM riêng bằng `VmHWM`.
@@ -173,7 +326,9 @@ Tuân thủ RFC: `docs/rfc-compliance.md`.
 
 - **Thanh tiến trình:** bỏ fsync sau mỗi lần vẽ khi stderr là tệp (thư viện `schollz/progressbar` v3.19.1). Lỗi này làm cả hai bản croc đứng hình khi chạy dưới systemd hoặc trong CI.
 - **Stateless reset:** bật `StatelessResetKey` với khóa giữ nguyên qua các lần relay khởi động lại, để client biết relay đã chết ngay thay vì chờ idle timeout 30 s (`docs/rfc-compliance.md`, dòng 20).
-- **Xen kẽ chunk giữa các tệp (D6):** giúp trường hợp nhiều tệp nhỏ (E8).
+- **Tự chuyển sang nhiều kết nối khi mất gói:** E5 cho thấy N kết nối QUIC nhanh gấp 2,7 lần ở mất gói 1%. Có thể bắt đầu với một kết nối, rồi mở thêm kết nối khi tỷ lệ mất gói vượt ngưỡng.
+- **Giảm CPU của relay:** relay chiếm 43% CPU của croc-quic. Hướng làm gồm UDP GRO khi nhận (quic-go chưa hỗ trợ) và gom gói khi chép giữa hai kết nối.
+- **Xen kẽ chunk giữa các tệp (D6):** E8 cho thấy hai hệ thống không phân biệt được ở bộ nhiều tệp nhỏ, nên lợi ích cần đo lại.
 - **ACK thưa hơn:** dùng ACK_FREQUENCY khi quic-go hỗ trợ, để giảm chi phí CPU ở phía nhận.
 - **Kiểm thêm:** test chờ quá idle timeout (dòng 18 của bảng RFC), test migration do client khởi xướng, đăng ký ALPN.
 

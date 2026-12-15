@@ -41,12 +41,12 @@
   "estimate": {
     "runs": 120,
     "operating_points": 5,
-    "seconds": 3657,
-    "hours": 1.02,
+    "seconds": 3994,
+    "hours": 1.11,
     "per_cell_seconds": {
-      "baseline 100MiB": 1766,
-      "quic 100MiB": 1766
+      "baseline 100MiB": 1935,
+      "quic 100MiB": 1935
     },
-    "written": "2026-12-14T07:08:27+00:00"
+    "written": "2026-12-14T17:27:43+00:00"
   }
 }

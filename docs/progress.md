@@ -13,13 +13,13 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 |---|---|---|
 | P1 Nghiên cứu | bảng ánh xạ bản nháp có số mục hoặc trang | qua |
 | P2 Phân tích croc | mỗi đường mạng có file:dòng và quyết định | qua |
-| P3 Lab và baseline | RTT lệch ≤ 5%; 10 lượt baseline có CV < 10% | RTT qua. CV chờ số liệu chiến dịch |
+| P3 Lab và baseline | RTT lệch ≤ 5%; 10 lượt baseline có CV < 10% | qua: RTT lệch ≤ 0,7% ở E2 trên EC2; CV tổng thời gian của baseline ở điểm mặc định 0,0% |
 | P4 Thiết kế | ba tài liệu thiết kế khớp mã đã làm | qua. Cổng duyệt của đặc tả không áp dụng (mục P4) |
 | P5 Kết nối và control | tệp nhỏ qua relay QUIC với 1 stream, hash khớp | qua |
-| P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | qua. AC-1: CI và Docker. AC-2…AC-5 qua trên laptop (chạy lại trên máy AWS ở cuối hàng đợi). AC-6, AC-7, AC-8: test Go qua; AC-6-lab và AC-8-lab qua trên máy AWS (mục P6) |
-| P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | lab chạy trên một máy EC2 2 vCPU; batch PILOT qua; E2 bắt đầu 15:31Z; các thí nghiệm còn lại xếp trong hàng đợi `cq-queue` (mục P7) |
-| P8 Tối ưu có căn cứ | mỗi thay đổi có số đo trước và sau | đã chẩn đoán lỗi của môi trường đo. Chưa đổi tham số nào |
-| P9 Báo cáo | AC-9, AC-10 | `docs/report.md`, bảng RFC và bảng ánh xạ có bản nháp; phần kết quả chờ số liệu chiến dịch |
+| P6 Data stream, gỡ TCP | AC-1 tới AC-8 xanh | qua. AC-1: CI và Docker. AC-2…AC-5 qua trên laptop và qua lại trên máy AWS (21:19Z). AC-6, AC-7, AC-8: test Go qua; AC-6-lab và AC-8-lab qua trên máy AWS (mục P6) |
+| P7 Thực nghiệm | đủ dữ liệu thô, biểu đồ sinh tự động | qua: E1–E8 xong trên máy EC2 (15:31–21:18Z 14/12), 1.198 lượt, 995 lượt đo, 0 lượt đo thất bại; bảng và biểu đồ sinh bằng `analyze.py` và `plots.py` (mục P7) |
+| P8 Tối ưu có căn cứ | mỗi thay đổi có số đo trước và sau | qua: GSO giữ bật (E7), chunk giữ 32 KiB (E6), 4 stream giữ mặc định; mỗi quyết định có số trước và sau (`report.md` §7) |
+| P9 Báo cáo | AC-9, AC-10 | qua: `docs/report.md` đầy đủ, bảng RFC và bảng ánh xạ có kết quả; báo cáo PDF, slide và kịch bản demo |
 
 ## P1 Nghiên cứu
 
@@ -99,7 +99,7 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
   | 300 ms | 300,296 ms | +0,10% |
 
   netem không bỏ gói nào khi không đặt mất gói.
-- CV của 10 lượt baseline ở điểm mặc định: **còn mở**, tính từ dữ liệu chiến dịch bằng `analyze.py`.
+- CV của 10 lượt baseline ở điểm mặc định (E2, RTT 20 ms): 0,0% (tổng thời gian 9 044 ms, CI95 [9 042; 9 046]; `processed/E2/summary.md`). Trên EC2, RTT đo được của E2 lệch −0,70% tới +0,54% so với danh định.
 
 **Giới hạn đo đã biết** (chi tiết ở `benchmark/README.md`, mục Dữ liệu, và `docs/design/quic-params.md` §4.1):
 
@@ -113,7 +113,7 @@ Theo quy tắc của đặc tả, mỗi giai đoạn ghi ba thứ: việc đã l
 
 - `docs/architecture/migration-plan.md`: kiến trúc trước và sau (Mermaid), xử lý từng nhóm điểm mạng, thứ tự làm và kiểm chứng.
 - `docs/design/protocol.md`: kết nối, stream, relay, lớp ứng dụng, mã lỗi 0–6, hủy, ánh xạ trạng thái D8, giới hạn của relay, bảng lệch đặc tả, sequence diagram.
-- `docs/design/quic-params.md`: BDP và từng tham số QUIC kèm căn cứ. §4 (số đo) điền sau chiến dịch.
+- `docs/design/quic-params.md`: BDP và từng tham số QUIC kèm căn cứ; §4 có số đo của lab, E6, E7.
 
 **Cổng duyệt không áp dụng.** Đặc tả đặt một cổng ở P4: dừng chờ người hướng dẫn duyệt thiết kế. Giảng viên của môn cho sinh viên tự do tối ưu croc. Giảng viên xem kết quả ở buổi báo cáo và demo cuối, không duyệt từng giai đoạn. Vì vậy dự án làm liền P4–P7.
 
@@ -270,7 +270,9 @@ Giữa các lần chạy là các lần chẩn đoán ở `benchmark/results/dia
 - E8: 1 GiB và bộ 200 tệp hỗn hợp chạy 1 + 6.
 - E5: nhánh croc v11 dừng ở N = 8, vì croc v11 mở tối đa min(số cổng relay − 1, 8) kênh dữ liệu.
 
-**Tiến độ chiến dịch chạy lại:** driver bắt đầu lúc 15:07:43Z trên máy lab AWS. AC-6-lab và AC-8-lab xong lúc 15:30:23Z (mục P6). E2 bắt đầu lúc 15:31Z (batch `20261214-153129`). Ước tính theo trường `estimate` của các config: E1 1,84 h, E2 0,74 h, E3 1,32 h, E4 1,02 h, E5 1,2 h, E6 0,33 h, E7 0,21 h, E8 1,72 h, tổng 8,4 h. Ước tính có thể thấp: trên laptop, E6 mất khoảng 1 giờ dù ước 0,33 h.
+**Chiến dịch xong.** Các batch chạy theo thứ tự sau, kèm giờ bắt đầu lấy từ tên thư mục `raw/<EXP>/<batch>`: E2 15:31Z, E5 16:00Z, E3 16:25Z, E7 17:10Z, E4 17:28Z, E8 18:18Z, E1 19:13Z, E6 21:02Z. Sau đó hàng đợi đo lại lượt #27 của E2, chạy AC-2…AC-5 và kiểm pcap trên EC2; tất cả xong lúc 21:19Z. Không lượt đo nào thất bại, và không lượt nào bị xáo trộn đồng hồ hay giới hạn ghi đĩa. Kết quả ở `docs/report.md` §5.
+
+**Tiến độ lúc chạy:** driver bắt đầu lúc 15:07:43Z trên máy lab AWS. AC-6-lab và AC-8-lab xong lúc 15:30:23Z (mục P6). E2 bắt đầu lúc 15:31Z (batch `20261214-153129`). Ước tính theo trường `estimate` của các config: E1 1,84 h, E2 0,74 h, E3 1,32 h, E4 1,02 h, E5 1,2 h, E6 0,33 h, E7 0,21 h, E8 1,72 h, tổng 8,4 h. Ước tính có thể thấp: trên laptop, E6 mất khoảng 1 giờ dù ước 0,33 h.
 
 **Chuyển lab sang AWS.** Sau lần AC-6-lab bị dừng (mục P6), lab không chạy tiếp trên laptop: page cache của máy ảo WSL tính vào bộ nhớ commit của Windows, ổ C: gần đầy nên pagefile không lớn thêm được, và sau sự cố ổ gốc của WSL chuyển sang chỉ đọc. Lab và chiến dịch chuyển sang một máy EC2 chạy Ubuntu (vùng ap-southeast-2), chạy tách khỏi laptop. Lab vẫn là ba network namespace, như trên WSL. Máy ghi ở *Ghi chú môi trường*.
 
@@ -300,17 +302,19 @@ Giữa các lần chạy là các lần chẩn đoán ở `benchmark/results/dia
 
 Các bản tóm tắt dựng lại được bằng `benchmark/analysis/stall_report.py` (lệnh ở `diag/README.md`).
 
-**Còn mở.**
+**Sau chiến dịch** (`report.md` §5.5 và §7, `quic-params.md` §4.2):
 
-- pprof CPU từ E7 (`go tool pprof -top`) và qlog;
-- chọn kích thước chunk từ E6;
-- tìm nguyên nhân ở những điểm QUIC kém baseline, đổi tham số rồi chạy lại các thí nghiệm bị ảnh hưởng, ghi số trước và sau vào `quic-params.md` §4.2 trở đi.
+- pprof CPU của E7 (`go tool pprof -top raw/E7/20261214-171000/profiles/*.pprof`): ở receiver croc-quic, syscall nhận từng gói chiếm 33%, AES-GCM 13%; relay chiếm 43% CPU của croc-quic.
+- E6: giữ chunk 32 KiB. Chunk lớn chỉ giảm CPU 5–6% mà làm chờ chunk tăng tới 400 lần.
+- E7: giữ GSO bật. GSO giảm CPU 20,4% và tăng goodput 26,2% ở 1 Gbit/s.
+- Điểm croc-quic kém baseline là mất gói ≥ 1% (E3). Nguyên nhân đã xác định bằng E5: một cwnd cho mọi stream. Chế độ N kết nối có sẵn (`--experiment-conn-per-stream`) sửa được, nhưng không bật làm mặc định vì tốn thêm CPU và bỏ nguyên tắc một kết nối (`report.md` §7).
 
 ## P9 Báo cáo
 
-- `docs/rfc-compliance.md`: 27 dòng. Dòng 8 và 24 cần số liệu chiến dịch.
-- `docs/research/paper-to-implementation.md`: đủ dòng cho H1–H6, QO, F, N, S. Cột kết quả điền dần.
-- `docs/report.md`: bản nháp. Đã có bài toán, thiết kế, phương pháp đo, nghiệm thu, hạn chế, hướng phát triển và cách tái lập. Mục kết quả (5) và tối ưu (7) chờ số liệu chiến dịch.
+- `docs/rfc-compliance.md`: 27 dòng, dòng 8 và 24 có số liệu chiến dịch.
+- `docs/research/paper-to-implementation.md`: đủ dòng cho H1–H6, QO, F, N, S, cột kết quả đã điền (AC-10).
+- `docs/report.md`: đầy đủ, gồm kết quả theo giả thuyết (§5) và tối ưu có căn cứ (§7).
+- Bản trình bày: `docs/bao-cao/` (báo cáo PDF), slide và kịch bản demo (`docs/demo.md`).
 
 ## Việc còn mở khác
 

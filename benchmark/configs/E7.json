@@ -43,14 +43,14 @@
   "estimate": {
     "runs": 52,
     "operating_points": 2,
-    "seconds": 771,
-    "hours": 0.21,
+    "seconds": 4753,
+    "hours": 1.32,
     "per_cell_seconds": {
-      "baseline gso-off": 180,
-      "baseline gso-on": 180,
-      "quic gso-off": 180,
-      "quic gso-on": 180
+      "baseline gso-off": 1176,
+      "baseline gso-on": 1176,
+      "quic gso-off": 1176,
+      "quic gso-on": 1176
     },
-    "written": "2026-12-14T10:27:23+00:00"
+    "written": "2026-12-14T17:09:30+00:00"
   }
 }

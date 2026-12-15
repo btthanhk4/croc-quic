@@ -11,28 +11,28 @@
       },
       "client_initial_datagrams": 3,
       "client_initial_min_bytes": 1280,
-      "datagrams": 16129,
+      "datagrams": 16800,
       "file": "AC-2/cq-rcv-vb-rcv.pcap",
       "flows": {
-        "10.10.2.1:48009": {
+        "10.10.2.1:33792": {
           "bytes_before_validation": {
             "received": 3840,
-            "sent": 2120
+            "sent": 2122
           },
-          "max_ratio_before_validation": 0.828125,
+          "max_ratio_before_validation": 0.82890625,
           "rx": 3840,
-          "tx": 2120,
+          "tx": 2122,
           "validated": true
         }
       },
-      "other_ip": 0,
+      "other_ip": 1,
       "pass": true,
       "tcp_packets": 0,
       "types": {
-        "from_relay 1rtt": 14331,
+        "from_relay 1rtt": 14900,
         "from_relay handshake": 1,
         "from_relay initial": 1,
-        "to_relay 1rtt": 1793,
+        "to_relay 1rtt": 1895,
         "to_relay initial": 2,
         "to_relay initial +coalesced": 1
       },
@@ -51,17 +51,17 @@
       },
       "client_initial_datagrams": 3,
       "client_initial_min_bytes": 1280,
-      "datagrams": 16639,
+      "datagrams": 16110,
       "file": "AC-2/cq-rly-va-rly.pcap",
       "flows": {
-        "10.10.1.1:46861": {
+        "10.10.1.1:33570": {
           "bytes_before_validation": {
             "received": 3840,
-            "sent": 2118
+            "sent": 2119
           },
-          "max_ratio_before_validation": 0.82734375,
+          "max_ratio_before_validation": 0.827734375,
           "rx": 3840,
-          "tx": 2118,
+          "tx": 2119,
           "validated": true
         }
       },
@@ -69,10 +69,10 @@
       "pass": true,
       "tcp_packets": 0,
       "types": {
-        "from_relay 1rtt": 841,
+        "from_relay 1rtt": 770,
         "from_relay handshake": 1,
         "from_relay initial": 1,
-        "to_relay 1rtt": 15793,
+        "to_relay 1rtt": 15335,
         "to_relay initial": 2,
         "to_relay initial +coalesced": 1
       },
@@ -91,28 +91,28 @@
       },
       "client_initial_datagrams": 3,
       "client_initial_min_bytes": 1280,
-      "datagrams": 16129,
+      "datagrams": 16800,
       "file": "AC-2/cq-rly-vb-rly.pcap",
       "flows": {
-        "10.10.2.1:48009": {
+        "10.10.2.1:33792": {
           "bytes_before_validation": {
             "received": 3840,
-            "sent": 2120
+            "sent": 2122
           },
-          "max_ratio_before_validation": 0.828125,
+          "max_ratio_before_validation": 0.82890625,
           "rx": 3840,
-          "tx": 2120,
+          "tx": 2122,
           "validated": true
         }
       },
-      "other_ip": 0,
+      "other_ip": 1,
       "pass": true,
       "tcp_packets": 0,
       "types": {
-        "from_relay 1rtt": 14331,
+        "from_relay 1rtt": 14900,
         "from_relay handshake": 1,
         "from_relay initial": 1,
-        "to_relay 1rtt": 1793,
+        "to_relay 1rtt": 1895,
         "to_relay initial": 2,
         "to_relay initial +coalesced": 1
       },
@@ -131,17 +131,17 @@
       },
       "client_initial_datagrams": 3,
       "client_initial_min_bytes": 1280,
-      "datagrams": 16428,
+      "datagrams": 16110,
       "file": "AC-2/cq-snd-va-snd.pcap",
       "flows": {
-        "10.10.1.1:46861": {
+        "10.10.1.1:33570": {
           "bytes_before_validation": {
             "received": 3840,
-            "sent": 2118
+            "sent": 2119
           },
-          "max_ratio_before_validation": 0.82734375,
+          "max_ratio_before_validation": 0.827734375,
           "rx": 3840,
-          "tx": 2118,
+          "tx": 2119,
           "validated": true
         }
       },
@@ -149,10 +149,10 @@
       "pass": true,
       "tcp_packets": 0,
       "types": {
-        "from_relay 1rtt": 814,
+        "from_relay 1rtt": 770,
         "from_relay handshake": 1,
         "from_relay initial": 1,
-        "to_relay 1rtt": 15609,
+        "to_relay 1rtt": 15335,
         "to_relay initial": 2,
         "to_relay initial +coalesced": 1
       },
