@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>croc-quic live</title>
+<link rel="stylesheet" href="/live.css">
+</head>
+<body>
+<header>
+  <span class="brand">croc-quic live</span>
+  <span id="badge" class="badge off">OFFLINE</span>
+  <span id="viewers" class="pill" hidden>👁️ <b id="viewerCount">0</b></span>
+  <span id="status" class="status">Đang nối với croc…</span>
+</header>
+
+<main id="studio" hidden>
+  <section class="stage">
+    <video id="preview" muted playsinline autoplay></video>
+    <div class="row">
+      <span class="label">Nguồn phát</span>
+      <button data-source="webcam">📷 Webcam + Mic</button>
+      <button data-source="screen">🖥️ Màn hình</button>
+      <label class="button">🎞️ File video<input id="fileInput" type="file" accept="video/*" hidden></label>
+      <button data-source="canvas">🧪 Cam ảo</button>
+    </div>
+    <div class="row">
+      <label><input id="simulcast" type="checkbox"> Simulcast (720p + 360p)</label>
+      <button id="mic">🎙️ Tắt mic</button>
+      <button id="endLive" class="danger">⏹ Kết thúc live</button>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <div class="label">Mã mời</div>
+      <code id="invite">— chọn nguồn phát để bắt đầu —</code>
+      <div class="row">
+        <button id="copyInvite">📋 Copy</button>
+        <button id="rotate">🔁 Đổi mã mời</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">Người xem</div>
+      <table id="viewerTable"><thead><tr><th>ID</th><th>Khóa</th><th>Tầng</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="card"><div class="label">Chỉ số</div><dl id="hostStats"></dl></div>
+    <div class="card chat"><div class="label">Chat</div><ol class="messages"></ol>
+      <form class="chatForm"><input maxlength="500" placeholder="Nhắn cho người xem"><button>Gửi</button></form>
+      <div class="reactions"></div>
+    </div>
+  </aside>
+</main>
+
+<main id="player" hidden>
+  <section class="stage">
+    <div id="screen" class="screen">
+      <canvas id="canvas" width="1280" height="720"></canvas>
+      <div id="flying"></div>
+      <div id="overlay">Đang vào phòng…</div>
+    </div>
+    <div class="row">
+      <button id="unmute">🔊 Bật âm thanh</button>
+      <span class="label">Tầng</span>
+      <select id="layer"><option value="0">Auto</option><option value="1">720p</option><option value="2">360p</option></select>
+      <button id="fullscreen">⛶ Toàn màn hình</button>
+    </div>
+  </section>
+  <aside>
+    <div class="card"><div class="label">Chỉ số</div><dl id="playerStats"></dl></div>
+    <div class="card chat"><div class="label">Chat</div><ol class="messages"></ol>
+      <form class="chatForm"><input maxlength="500" placeholder="Nhắn trong phòng"><button>Gửi</button></form>
+      <div class="reactions"></div>
+    </div>
+  </aside>
+</main>
+<script src="/live.js"></script>
+</body>
+</html>

@@ -18,6 +18,7 @@ import (
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/codephrase"
 	"github.com/schollz/croc/v11/src/croc"
+	"github.com/schollz/croc/v11/src/livestream"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/pakekey"
@@ -167,8 +168,12 @@ func newApp() *cli.App {
 				&cli.IntFlag{Name: "source-join-limit", Value: tcp.DEFAULT_SOURCE_JOIN_LIMIT, Usage: "maximum room joins per source IP in the admission window", EnvVars: []string{"CROC_SOURCE_JOIN_LIMIT"}},
 				&cli.IntFlag{Name: "room-join-limit", Value: tcp.DEFAULT_ROOM_JOIN_LIMIT, Usage: "maximum joins per room in the admission window", EnvVars: []string{"CROC_ROOM_JOIN_LIMIT"}},
 				&cli.DurationFlag{Name: "join-limit-window", Value: tcp.DEFAULT_JOIN_LIMIT_WINDOW, Usage: "sliding window for relay admission limits", EnvVars: []string{"CROC_JOIN_LIMIT_WINDOW"}},
+				&cli.IntFlag{Name: "max-viewers-per-room", Value: livestream.DefaultMaxViewersPerRoom, Usage: "live: maximum viewers of one broadcast", EnvVars: []string{"CROC_MAX_VIEWERS_PER_ROOM"}},
+				&cli.IntFlag{Name: "live-max-join-rate", Value: livestream.DefaultMaxJoinRate, Usage: "live: maximum viewers joining one broadcast per second", EnvVars: []string{"CROC_LIVE_MAX_JOIN_RATE"}},
+				&cli.BoolFlag{Name: "no-live", Usage: "serve file transfers only, no live broadcasts", EnvVars: []string{"CROC_NO_LIVE"}},
 			},
 		},
+		liveCommand(),
 		{
 			Name:   "generate-fish-completion",
 			Usage:  "generate fish completion and output to stdout",
@@ -1119,6 +1124,14 @@ func relay(c *cli.Context) (err error) {
 	if joinLimitWindow <= 0 {
 		return fmt.Errorf("--join-limit-window must be positive")
 	}
+	maxViewers := c.Int("max-viewers-per-room")
+	if maxViewers <= 0 {
+		return fmt.Errorf("--max-viewers-per-room must be positive")
+	}
+	liveJoinRate := c.Int("live-max-join-rate")
+	if liveJoinRate <= 0 {
+		return fmt.Errorf("--live-max-join-rate must be positive")
+	}
 	debugString := "info"
 	if c.Bool("debug") {
 		debugString = "debug"
@@ -1163,6 +1176,11 @@ func relay(c *cli.Context) (err error) {
 	if capabilityErr != nil {
 		return capabilityErr
 	}
+	// A nil LiveServer leaves the relay to file transfers.
+	var liveServer tcp.LiveServer
+	if !c.Bool("no-live") {
+		liveServer = livestream.NewHub(livestream.HubOptions{MaxViewersPerRoom: maxViewers, MaxJoinRate: liveJoinRate})
+	}
 	return tcp.RunWithOptionsAsync(
 		host,
 		strconv.Itoa(port),
@@ -1182,5 +1200,6 @@ func relay(c *cli.Context) (err error) {
 		tcp.WithAdmissionLimits(sourceJoinLimit, roomJoinLimit, joinLimitWindow),
 		tcp.WithFastAdmission(capabilitySet),
 		tcp.WithCtx(c.Context),
+		tcp.WithLive(liveServer),
 	)
 }
