@@ -1,23 +1,30 @@
 #!/bin/bash
 # LS-AC0: load the relay with 50, 100 and 200 viewers at 2 Mbit/s, with UDP
 # GSO on and off. Run on the Linux test host as an ordinary user:
-#   bash benchmark/livebench/ac0.sh [repetitions]
+#   [FULL=10] [COUNTS="50 100 200"] bash benchmark/livebench/ac0.sh [repetitions]
 # The relay runs on CPU 0, the streamer and all viewers on CPU 1, over the
-# loopback interface. Results: benchmark/results/livestream/ac0-<UTC>/.
+# loopback interface. FULL viewers authenticate and decrypt every frame and
+# measure latency; the others only count frames (build tag livebench), so
+# that the load generator does not run out of CPU before the relay does.
+# FULL=-1 makes every viewer a full one. Results:
+# benchmark/results/livestream/ac0-<UTC>/.
 set -u
 REPS=${1:-3}
+FULL=${FULL:-10}
+COUNTS=${COUNTS:-50 100 200}
 export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 OUT=$REPO/benchmark/results/livestream/ac0-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$OUT"
-(cd "$REPO" && go build -buildvcs=false -trimpath -o "$WORK/lb" ./benchmark/livebench) || exit 1
+(cd "$REPO" && go build -tags livebench -buildvcs=false -trimpath -o "$WORK/lb" ./benchmark/livebench) || exit 1
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=ac0" \
   -addext "subjectAltName=IP:127.0.0.1" -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
 openssl rand -hex 16 > "$WORK/pass"
 {
   echo "commit $(git -C "$REPO" rev-parse HEAD)"
+  echo "full viewers $FULL, counts $COUNTS"
   echo "start $(date -u +%FT%TZ)"
   go version
   uname -r
@@ -28,7 +35,7 @@ openssl rand -hex 16 > "$WORK/pass"
 } > "$OUT/host.txt"
 port=19010
 for rep in $(seq 1 "$REPS"); do
-  for n in 50 100 200; do
+  for n in $COUNTS; do
     for gso in on off; do
       tag="n${n}-gso${gso}-r${rep}"
       port=$((port + 1))
@@ -42,7 +49,7 @@ for rep in $(seq 1 "$REPS"); do
       spid=$!
       echo "$(date -u +%T) $tag"
       taskset -c 1 timeout 300 "$WORK/lb" load -relay 127.0.0.1:$port -pass "$WORK/pass" -pin "$pin" \
-        -viewers "$n" -duration 60s -warmup 10s -layer 1 -join-rate 25 -label "$tag" \
+        -viewers "$n" -full "$FULL" -duration 60s -warmup 10s -layer 1 -join-rate 25 -label "$tag" \
         -out "$OUT/$tag.json" > /dev/null 2> "$OUT/$tag.err"
       echo "exit=$?" >> "$OUT/$tag.err"
       kill "$rpid"; wait "$rpid" 2>/dev/null; wait "$spid" 2>/dev/null

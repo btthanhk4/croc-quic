@@ -64,6 +64,7 @@ type config struct {
 	label             string
 	listen, cert, key string
 	kickAfter         time.Duration
+	full              int
 }
 
 func main() {
@@ -93,6 +94,7 @@ func main() {
 	fs.StringVar(&cfg.listen, "listen", "127.0.0.1:19010", "relay: UDP address to listen on")
 	fs.StringVar(&cfg.cert, "cert", "", "relay: PEM certificate")
 	fs.StringVar(&cfg.key, "key", "", "relay: PEM key")
+	fs.IntVar(&cfg.full, "full", -1, "load: viewers that authenticate and decrypt (-1: all); the others only count frames (needs -tags livebench)")
 	fs.DurationVar(&cfg.kickAfter, "kick-after", 0, "host: kick the viewer with the lowest ID after this time")
 	_ = fs.Parse(os.Args[2:])
 	log.SetLevel("error")
@@ -104,6 +106,10 @@ func main() {
 	var err error
 	switch mode {
 	case "load":
+		if cfg.full >= 0 && cfg.full < cfg.viewers && !lightAvailable {
+			err = errors.New("-full needs a build with -tags livebench")
+			break
+		}
 		err = load(ctx, cfg)
 	case "host":
 		err = hostOnly(ctx, cfg)
@@ -217,11 +223,11 @@ type probe struct {
 	first   atomic.Int64 // ns from join start to the first frame
 	start   time.Time
 
-	mu       sync.Mutex
-	latency  []float64 // ms, measured frames only
-	frames   [3]uint64 // measured frames per track
-	measure  bool
-	layerLog []uint8
+	mu      sync.Mutex
+	latency []float64 // ms, measured frames only
+	frames  [3]uint64 // measured frames per track
+	measure bool
+	light   bool // counts frames without crypto (see -full)
 }
 
 func (p *probe) video(f livestream.VideoFrame) {
@@ -233,6 +239,9 @@ func (p *probe) video(f livestream.VideoFrame) {
 		return
 	}
 	p.frames[f.Track]++
+	if p.light {
+		return
+	}
 	origin := p.v.StreamOrigin()
 	p.latency = append(p.latency, float64(now.Sub(origin.Add(time.Duration(f.TsMs)*time.Millisecond)).Microseconds())/1000)
 }
@@ -257,6 +266,10 @@ func joinViewers(ctx context.Context, cfg config, code string, n int) ([]*probe,
 				})
 				if err == nil {
 					p.joinDur = time.Since(p.start)
+					if cfg.full >= 0 && i >= cfg.full {
+						makeLight(p.v)
+						p.light = true
+					}
 					return
 				}
 				time.Sleep(time.Second)
@@ -281,6 +294,7 @@ func percentile(sorted []float64, q float64) float64 {
 
 type summary struct {
 	Label           string         `json:"label"`
+	FullViewers     int            `json:"full_viewers"`
 	Started         string         `json:"started_utc"`
 	Viewers         int            `json:"viewers"`
 	DurationS       float64        `json:"measured_s"`
@@ -376,7 +390,7 @@ func load(ctx context.Context, cfg config) error {
 	after := snap()
 	elapsed := time.Since(started).Seconds()
 	s := summary{
-		Label: cfg.label, Started: started.UTC().Format(time.RFC3339), Viewers: cfg.viewers, DurationS: elapsed,
+		Label: cfg.label, FullViewers: cfg.full, Started: started.UTC().Format(time.RFC3339), Viewers: cfg.viewers, DurationS: elapsed,
 		HighBps: cfg.highBps, GoMaxProcs: runtime.GOMAXPROCS(0), ServerOutKbps: int(relayOut.Load()),
 		ViewerPktPerS: float64(after.packets-before.packets) / elapsed,
 		ViewerMbps:    float64(after.bytes-before.bytes) * 8 / 1e6 / elapsed,

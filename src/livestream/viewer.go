@@ -69,6 +69,10 @@ type Viewer struct {
 	// stall stops reading video streams (tests only: a viewer whose
 	// application cannot keep up).
 	stall atomic.Bool
+	// discard counts media from its clear headers without authenticating
+	// or decrypting it. Only load-test builds can set it (benchhook.go),
+	// so that one host can play hundreds of viewers.
+	discard atomic.Bool
 }
 
 // Join enters the room of an invite code. It returns once the viewer holds the
@@ -397,7 +401,14 @@ func (v *Viewer) video(p *packet) {
 		return
 	}
 	v.mu.Unlock()
-	h, plain, err := OpenVideo(p.wire, keys.tracks[p.Track], v.streamer)
+	var h Header
+	var plain []byte
+	var err error
+	if v.discard.Load() {
+		h = p.Header
+	} else {
+		h, plain, err = OpenVideo(p.wire, keys.tracks[p.Track], v.streamer)
+	}
 	now := time.Now()
 	v.mu.Lock()
 	if err != nil {
@@ -440,7 +451,7 @@ func (v *Viewer) receiveAudio() {
 			keys = v.previous
 		}
 		v.mu.Unlock()
-		if err != nil || h.Epoch != keys.epoch {
+		if err != nil || h.Epoch != keys.epoch || v.discard.Load() {
 			continue
 		}
 		h, opus, err := OpenAudio(datagram, keys.tracks[TrackAudio], v.streamer)
