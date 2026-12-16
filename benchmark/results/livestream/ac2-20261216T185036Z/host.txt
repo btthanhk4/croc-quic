@@ -1,0 +1,3 @@
+commit fbc6baebcc1da330353e5055717681f6da627bb9
+18:50:38 case a: 600 kbit/s, 2% loss
+18:52:32 case b: 200 kbit/s, 5% loss

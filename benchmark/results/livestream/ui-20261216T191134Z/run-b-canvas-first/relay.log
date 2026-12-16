@@ -1,0 +1,5 @@
+[info]	2026/12/17 02:04:42 starting croc relay version 11.7.2
+No --tls-cert given: generated a self-signed certificate for this run; its fingerprint changes every time the relay starts.
+croc-quic relay listening on udp port 19009
+certificate SHA-256: 0ed6eee4896883850f15c67c9bfd33f9d9e1ed4ccb32b97ae22230ea69c48e13
+[info]	2026/12/17 02:04:42 starting QUIC relay on udp 127.0.0.1:19009 (ALPN croc-quic/1, certificate SHA-256 0E:D6:EE:E4:89:68:83:85:0F:15:C6:7C:9B:FD:33:F9:D9:E1:ED:4C:CB:32:B9:7A:E2:22:30:EA:69:C4:8E:13)

@@ -1,0 +1,13 @@
+commit fbc6baebcc1da330353e5055717681f6da627bb9
+full viewers 10, counts 50 100 200
+start 2026-12-16T18:57:42Z
+go version go1.27.5 linux/amd64
+7.0.0-1021-aws
+2
+Model name:                              Intel(R) Xeon(R) Platinum 8488C
+Thread(s) per core:                      2
+Core(s) per socket:                      1
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+5f708bc32563d0da686398ba2bffa98277676c617188a74515aa5deb5ae7cf77
+end 2026-12-16T19:21:34Z

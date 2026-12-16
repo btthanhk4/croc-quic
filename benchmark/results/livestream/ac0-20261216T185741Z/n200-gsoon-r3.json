@@ -1,0 +1,51 @@
+{
+  "label": "n200-gsoon-r3",
+  "full_viewers": 10,
+  "started_utc": "2026-12-16T19:19:07Z",
+  "viewers": 200,
+  "measured_s": 60.000348507,
+  "high_bps": 2000000,
+  "published_in_window": [
+    3000,
+    1800,
+    0
+  ],
+  "received_ratio": {
+    "max": 1.0005555555555556,
+    "min": 0.9994444444444445,
+    "n": 200,
+    "p50": 1,
+    "p95": 1.0005555555555556,
+    "p99": 1.0005555555555556
+  },
+  "latency_ms": {
+    "max": 76.22,
+    "min": 3.413,
+    "n": 18002,
+    "p50": 16.941,
+    "p95": 35.932,
+    "p99": 45.526
+  },
+  "viewer_rx_packets_per_s": 60786.03026071587,
+  "viewer_rx_mbit_per_s": 431.9362591198357,
+  "join_ms": {
+    "max": 233.518,
+    "min": 12.499,
+    "n": 200,
+    "p50": 23.733,
+    "p95": 156.959,
+    "p99": 209.163
+  },
+  "first_frame_ms": {
+    "max": 269.702,
+    "min": 12.839,
+    "n": 200,
+    "p50": 26.375,
+    "p95": 193.743,
+    "p99": 258.646
+  },
+  "relay_reported_out_kbps": 432376,
+  "packets_rejected": 0,
+  "frames_skipped": 0,
+  "gomaxprocs": 1
+}

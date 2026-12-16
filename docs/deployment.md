@@ -148,3 +148,17 @@ Lần triển khai thử ngày 14/12/2026 làm đúng các bước ở mục 3 v
 | `CROC_PASS` | `--pass` |
 | `CROC_STREAMS`, `CROC_CHUNK_SIZE` | `--streams`, `--chunk-size` (chỉ sender; receiver theo sender) |
 | `CROC_SECRET` | mã truyền (cách nhận khuyến nghị trên Linux/macOS) |
+
+## 9. Livestream (SFU)
+
+Relay phục vụ phòng live trên cùng cổng UDP với truyền tệp, mặc định là bật (`--no-live` để tắt). Đặc tả: `docs/livestream/spec.md`.
+
+| Cờ (biến môi trường) | Mặc định | Ý nghĩa |
+|---|---|---|
+| `--max-viewers-per-room` (`CROC_MAX_VIEWERS_PER_ROOM`) | 1000 | số viewer tối đa của một phòng |
+| `--live-max-join-rate` (`CROC_LIVE_MAX_JOIN_RATE`) | 30 | số lần vào phòng mỗi giây, cho mỗi phòng |
+| `--max-conns-per-source` | 72 | vẫn áp dụng cho live: nhiều viewer sau cùng một NAT dùng chung mức này |
+
+- Mỗi viewer nhận khoảng 2,1 Mbit/s ở tầng 720p (2 Mbit/s video, 24 kbit/s audio, cộng overhead). Băng thông ra của relay xấp xỉ số viewer × 2,1 Mbit/s.
+- Cấu hình QUIC của truyền tệp (`ClientConfig`, `RelayConfig`) không đổi. Relay bật live thì nhận thêm DATAGRAM và tối đa 128 unidirectional stream mỗi kết nối.
+- Số đo tải trên máy 2 vCPU: `docs/livestream/results.md`.

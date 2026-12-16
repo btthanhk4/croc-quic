@@ -1,17 +1,24 @@
 # Nhật ký tiến độ: livestream qua relay SFU
 
-Đặc tả gốc: `DAC_TA_LIVESTREAM_QUIC_SERVER_SFU.docx` (v5.0, của nhóm; không nằm trong repo). Bản đặc tả đã tối ưu: `docs/livestream/spec.md` (chưa viết).
+Đặc tả gốc: `DAC_TA_LIVESTREAM_QUIC_SERVER_SFU.docx` (v5.0, của nhóm; không nằm trong repo). Bản đặc tả đã tối ưu: `docs/livestream/spec.md` (v5.1). Kết quả đo: `docs/livestream/results.md`.
 
-## Trạng thái (17/12/2026)
+## Trạng thái (17/12/2026, 02:35 giờ Việt Nam)
 
 | Phần | Trạng thái |
 |---|---|
-| Gói `src/livestream`: định dạng gói, khóa, control, relay SFU (Hub), Host, Viewer, jitter buffer | đã viết, build qua; chưa có test |
-| Sửa mã cũ: `codephrase` (GenerateLive/ParseLive), `pakekey` (PurposeLive), `quictransport` (LiveClientConfig/LiveRelayConfig, EnableLive), `tcp` (WithLive, rẽ nhánh `live-sfu-v2:`) | đã viết, build qua |
-| Web UI (Studio/Player), `croc live`, cờ relay | đang làm (agent riêng) |
-| Unit test + integration test (LS-AC3, LS-AC4, LS-AC5 bằng Go) | chưa |
-| Công cụ đo tải `benchmark/livebench` (LS-AC0) | chưa |
-| Triển khai EC2, chạy LS-AC0..LS-AC6 | chưa |
+| Gói `src/livestream`: định dạng gói, khóa, control, relay SFU (Hub), Host, Viewer, jitter buffer | xong; unit test và 15 test tích hợp xanh với `-race` |
+| Sửa mã cũ: `codephrase`, `pakekey`, `quictransport`, `tcp` | xong |
+| Web UI (Studio/Player, WebCodecs), `croc live`, cờ relay | xong (`src/livestream/webui`, `src/cli/live.go`) |
+| Công cụ đo `benchmark/livebench` + `ac0.sh`, `ac2.sh`, `ac5.sh`; `benchmark/livestream/ui/run_ui.sh` | xong |
+| LS-AC0..LS-AC6 | đạt; số liệu ở `docs/livestream/results.md` |
+| Triển khai relay có live lên `croc-quic.service` (EC2) | xong 16/12 19:22Z, bản cũ giữ ở `/usr/bin/croc.pre-live` |
+
+## Còn mở
+
+- Player trong trình duyệt chưa chạy qua relay ở Sydney; đo glass-to-glass qua Internet hiện là phép cộng (`results.md` mục 6).
+- Đứt mạng ngắn (5 s) hồi phục chậm hơn đứt dài (≤ 5,3 s so với ≤ 1,3 s); hướng sửa ghi ở `results.md` mục 4.
+- Màn hình, tệp MP4 và camera thật chưa thử (Edge headless không có).
+- Nên thêm `Viewer.RequestKeyframe()` cho trang tải lại; hiện bridge giữ bản sao GOP gần nhất.
 
 ## Quyết định thiết kế lệch đặc tả gốc (ghi vào spec.md)
 

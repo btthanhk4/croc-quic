@@ -1,0 +1,51 @@
+{
+  "label": "n100-gsooff-r3",
+  "full_viewers": 10,
+  "started_utc": "2026-12-16T19:17:44Z",
+  "viewers": 100,
+  "measured_s": 60.001033351,
+  "high_bps": 2000000,
+  "published_in_window": [
+    3000,
+    1800,
+    0
+  ],
+  "received_ratio": {
+    "max": 1,
+    "min": 1,
+    "n": 100,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1
+  },
+  "latency_ms": {
+    "max": 30.926,
+    "min": 3.274,
+    "n": 18000,
+    "p50": 10.131,
+    "p95": 19.024,
+    "p99": 22.252
+  },
+  "viewer_rx_packets_per_s": 31082.348017076572,
+  "viewer_rx_mbit_per_s": 216.10532812238466,
+  "join_ms": {
+    "max": 42.499,
+    "min": 12.505,
+    "n": 100,
+    "p50": 18.303,
+    "p95": 30.986,
+    "p99": 42.499
+  },
+  "first_frame_ms": {
+    "max": 44.936,
+    "min": 12.813,
+    "n": 100,
+    "p50": 18.924,
+    "p95": 31.4,
+    "p99": 44.936
+  },
+  "relay_reported_out_kbps": 216009,
+  "packets_rejected": 0,
+  "frames_skipped": 0,
+  "gomaxprocs": 1
+}
