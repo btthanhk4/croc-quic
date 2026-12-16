@@ -24,10 +24,12 @@ for cut in 5 12; do
   start_relay "$WORK" "$port"; rm -f "$WORK/code"
   asuser cq-snd "$WORK/lb" host -relay 10.10.1.2:$port -pass "$WORK/pass" -pin "$PIN" -simulcast \
     -code-file "$WORK/code" -duration 70s -out "$OUT/$name-host.jsonl" &
+  hpid=$!
   asuser cq-rcv "$WORK/lb" view -relay 10.10.2.2:$port -pass "$WORK/pass" -pin "$PIN" -viewers 2 \
     -code-file "$WORK/code" -duration 60s -out "$OUT/$name-view.jsonl" &
+  vpid=$!
   sleep 20; mark cut "$name"; cut_snd; sleep "$cut"; restore_snd; mark restore "$name"
-  wait
+  wait "$hpid" "$vpid"
   sudo -n pkill -f "$WORK/lb relay"; sleep 2
 done
 name=kick
@@ -35,12 +37,15 @@ port=$((19900 + RANDOM % 90))
 start_relay "$WORK" "$port"; rm -f "$WORK/code" "$WORK/code.new"
 asuser cq-snd "$WORK/lb" host -relay 10.10.1.2:$port -pass "$WORK/pass" -pin "$PIN" \
   -code-file "$WORK/code" -kick-after 15s -duration 40s -out "$OUT/kick-host.jsonl" &
+hpid=$!
 # The first viewer to join (lowest ID) is the one kicked: it joins from cq-snd.
 asuser cq-snd "$WORK/lb" view -relay 10.10.1.2:$port -pass "$WORK/pass" -pin "$PIN" -viewers 1 \
   -code-file "$WORK/code" -duration 38s -out "$OUT/kick-kicked.jsonl" &
+kpid=$!
 sleep 3
 asuser cq-rcv "$WORK/lb" view -relay 10.10.2.2:$port -pass "$WORK/pass" -pin "$PIN" -viewers 1 \
   -code-file "$WORK/code" -duration 45s -out "$OUT/kick-stayer.jsonl" &
+spid=$!
 sleep 17
 # The kicked viewer comes back from the other address with the old code.
 cp "$WORK/code" "$WORK/old"
@@ -50,6 +55,6 @@ echo "exit=$?" >> "$OUT/kick-rejoin-old.txt"
 asuser cq-rcv timeout 30 "$WORK/lb" view -relay 10.10.2.2:$port -pass "$WORK/pass" -pin "$PIN" -viewers 1 \
   -code-file "$WORK/code.new" -duration 5s -out "$OUT/kick-newcode.jsonl" > "$OUT/kick-newcode.txt" 2>&1
 echo "exit=$?" >> "$OUT/kick-newcode.txt"
-wait
+wait "$hpid" "$kpid" "$spid"
 sudo -n pkill -f "$WORK/lb relay"
 python3 "$REPO/benchmark/livebench/analyze_net.py" ac5 "$OUT" | tee "$OUT/summary.md"

@@ -27,9 +27,12 @@ for case in "a 600 2" "b 200 5"; do
   hpid=$!
   asuser cq-snd "$WORK/lb" view -relay 10.10.1.2:$port -pass "$WORK/pass" -pin "$PIN" -layer 0 -viewers 3 \
     -code-file "$WORK/code" -duration 100s -out "$OUT/$name-healthy.jsonl" &
+  v1=$!
   asuser cq-rcv "$WORK/lb" view -relay 10.10.2.2:$port -pass "$WORK/pass" -pin "$PIN" -layer 0 -viewers 1 \
     -code-file "$WORK/code" -duration 100s -out "$OUT/$name-weak.jsonl" &
-  wait
+  v2=$!
+  # Not a bare wait: the relay is a background job of this script too.
+  wait "$hpid" "$v1" "$v2"
   qdiscs > "$OUT/$name-qdisc-after.txt"
   sudo -n pkill -f "$WORK/lb relay"; sleep 2
   unshape_rcv
