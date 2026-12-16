@@ -63,6 +63,7 @@ type config struct {
 	codeFile, outFile string
 	label             string
 	listen, cert, key string
+	kickAfter         time.Duration
 }
 
 func main() {
@@ -92,6 +93,7 @@ func main() {
 	fs.StringVar(&cfg.listen, "listen", "127.0.0.1:19010", "relay: UDP address to listen on")
 	fs.StringVar(&cfg.cert, "cert", "", "relay: PEM certificate")
 	fs.StringVar(&cfg.key, "key", "", "relay: PEM key")
+	fs.DurationVar(&cfg.kickAfter, "kick-after", 0, "host: kick the viewer with the lowest ID after this time")
 	_ = fs.Parse(os.Args[2:])
 	log.SetLevel("error")
 	if p, err := os.ReadFile(cfg.pass); err == nil {
@@ -446,8 +448,16 @@ func hostOnly(ctx context.Context, cfg config) error {
 	if err != nil {
 		return err
 	}
+	var latest atomic.Pointer[livestream.HostStats]
 	host, pub, err := startHost(ctx, cfg, livestream.HostEvents{
+		Invite: func(code string) {
+			out.write(map[string]any{"t": now(), "event": "invite_rotated"})
+			if cfg.codeFile != "" {
+				_ = os.WriteFile(cfg.codeFile+".new", []byte(code+"\n"), 0o600)
+			}
+		},
 		Stats: func(s livestream.HostStats) {
+			latest.Store(&s)
 			out.write(map[string]any{"t": now(), "event": "stats", "viewers": s.ViewerCount, "slow": s.SlowViewers,
 				"relay_out_kbps": s.ServerOutKbps, "rtt_ms": s.RTT.Milliseconds(), "list": s.Viewers})
 		},
@@ -467,8 +477,20 @@ func hostOnly(ctx context.Context, cfg config) error {
 			return err
 		}
 	}
+	var kick <-chan time.Time
+	if cfg.kickAfter > 0 {
+		kick = time.After(cfg.kickAfter)
+	}
+	end := time.After(cfg.duration)
+wait:
 	select {
-	case <-time.After(cfg.duration):
+	case <-kick:
+		if s := latest.Load(); s != nil && len(s.Viewers) > 0 {
+			id := s.Viewers[0].ID
+			out.write(map[string]any{"t": now(), "event": "kick", "viewer": id, "err": fmt.Sprint(host.Kick(id))})
+		}
+		goto wait
+	case <-end:
 	case <-ctx.Done():
 	case <-host.Done():
 		out.write(map[string]any{"t": now(), "event": "ended", "err": fmt.Sprint(host.Err())})
@@ -476,9 +498,11 @@ func hostOnly(ctx context.Context, cfg config) error {
 	}
 	out.write(map[string]any{"t": now(), "event": "published", "audio": pub.published[0].Load(),
 		"high": pub.published[1].Load(), "low": pub.published[2].Load()})
+	out.write(map[string]any{"t": now(), "event": "end_live"})
 	host.End("benchmark over")
 	select {
 	case <-host.Done():
+		out.write(map[string]any{"t": now(), "event": "ended", "err": fmt.Sprint(host.Err())})
 	case <-time.After(3 * time.Second):
 	}
 	return nil
