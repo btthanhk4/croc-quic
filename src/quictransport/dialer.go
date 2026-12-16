@@ -26,6 +26,9 @@ type DialerOptions struct {
 	// experiment E5 (N connections x 1 stream); the normal mode shares one
 	// connection per relay (design decision D1).
 	ConnPerStream bool
+	// EnableLive uses LiveClientConfig: unidirectional streams from the
+	// relay and datagrams, for live streaming.
+	EnableLive bool
 }
 
 // Dialer opens streams to relays. It keeps one QUIC connection per relay
@@ -70,6 +73,9 @@ func NewDialer(trust Trust, opts DialerOptions) (*Dialer, error) {
 		}
 	}
 	conf := ClientConfig()
+	if opts.EnableLive {
+		conf = LiveClientConfig()
+	}
 	if opts.QlogDir != "" {
 		if err := os.MkdirAll(opts.QlogDir, 0o700); err != nil {
 			return nil, fmt.Errorf("create qlog directory: %w", err)

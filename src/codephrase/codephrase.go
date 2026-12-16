@@ -21,6 +21,11 @@ const (
 	sshRoomHashSuffix    = "croc-ssh-v1"
 	SSHCodeWordCount     = 6
 	sshCodeRoomWordCount = 2
+
+	liveRoomHashPrefix    = "croc-live-room-v2:"
+	LiveCodeWordCount     = 6
+	liveCodeRoomWordCount = 2
+	livePinLength         = 16
 )
 
 // Format identifies how a croc code is divided into its room and PAKE parts.
@@ -63,6 +68,14 @@ type Components struct {
 type SSHComponents struct {
 	RoomName       string
 	PAKEPassphrase string
+}
+
+// LiveComponents contains what a live invitation holds: the relay room, the
+// PAKE password (four words, 51 bits) and the pin of the streamer's key.
+type LiveComponents struct {
+	RoomID         string // 32 hex digits
+	PAKEPassphrase string
+	StreamerPin    string // 16 hex digits
 }
 
 //go:embed wordlists/eff-short-wordlist-1.txt
@@ -138,6 +151,19 @@ func GenerateLettersForRelay(relayIndex, relayCount int) (string, error) {
 // GenerateSSH returns a cryptographically random six-word SSH invitation.
 func GenerateSSH() (string, error) {
 	return generateWords(rand.Reader, SSHCodeWordCount)
+}
+
+// GenerateLive returns a live invitation: six random words followed by the
+// pin of the streamer's public key.
+func GenerateLive(streamerPin string) (string, error) {
+	if !isPin(streamerPin) {
+		return "", fmt.Errorf("live streamer pin must be %d lowercase hex digits", livePinLength)
+	}
+	words, err := generateWords(rand.Reader, LiveCodeWordCount)
+	if err != nil {
+		return "", err
+	}
+	return words + "-" + streamerPin, nil
 }
 
 // GenerateForRelay returns a normal three-word code assigned to relayIndex
@@ -232,6 +258,38 @@ func ParseSSH(secret string) (SSHComponents, error) {
 		RoomName:       hex.EncodeToString(digest[:]),
 		PAKEPassphrase: strings.Join(words[sshCodeRoomWordCount:], "-"),
 	}, nil
+}
+
+// ParseLive resolves a live invitation. The first two words select the relay
+// room and the other four are the PAKE password.
+func ParseLive(code string) (LiveComponents, error) {
+	code = strings.ToLower(strings.TrimSpace(code))
+	cut := strings.LastIndexByte(code, '-')
+	if cut < 0 || !isPin(code[cut+1:]) {
+		return LiveComponents{}, fmt.Errorf("invalid live code: it must end with the %d hex digits of the streamer's key", livePinLength)
+	}
+	words, ok := codeWordSequence(code[:cut], LiveCodeWordCount)
+	if !ok {
+		return LiveComponents{}, fmt.Errorf("invalid live code: expected %d words from croc's word list before the key pin", LiveCodeWordCount)
+	}
+	digest := sha256.Sum256([]byte(liveRoomHashPrefix + strings.Join(words[:liveCodeRoomWordCount], "-")))
+	return LiveComponents{
+		RoomID:         hex.EncodeToString(digest[:16]),
+		PAKEPassphrase: strings.Join(words[liveCodeRoomWordCount:], "-"),
+		StreamerPin:    code[cut+1:],
+	}, nil
+}
+
+func isPin(pin string) bool {
+	if len(pin) != livePinLength {
+		return false
+	}
+	for _, char := range pin {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Parse resolves a croc code into the relay room and PAKE passphrase used by

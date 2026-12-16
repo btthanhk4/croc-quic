@@ -31,6 +31,8 @@ type ListenOptions struct {
 	// QlogDir, if set, writes one qlog file per QUIC connection into the
 	// directory (debugging only; only an explicit flag sets it).
 	QlogDir string
+	// EnableLive uses LiveRelayConfig, for a relay that serves live rooms.
+	EnableLive bool
 }
 
 // StreamListener is a net.Listener whose Accept returns the streams that
@@ -75,6 +77,9 @@ func Listen(network, address string, cert tls.Certificate, opts ListenOptions) (
 		transport.VerifySourceAddress = adm.verifySourceAddress
 	}
 	conf := RelayConfig()
+	if opts.EnableLive {
+		conf = LiveRelayConfig()
+	}
 	if opts.QlogDir != "" {
 		if err := os.MkdirAll(opts.QlogDir, 0o700); err != nil {
 			_ = packetConn.Close()

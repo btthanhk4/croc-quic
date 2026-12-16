@@ -62,6 +62,9 @@ type server struct {
 	maxConnsPerSource int
 	qlogDir           string
 
+	// live serves live rooms; nil on a relay for file transfers only.
+	live LiveServer
+
 	// stopRoomCleanup chan struct{}
 	// replaced by stop ctx.go
 	*stop
@@ -282,7 +285,7 @@ func (s *server) run() (err error) {
 	}
 	listener, err := quictransport.Listen(network, addr, cert,
 		quictransport.ListenOptions{RequireRetry: s.requireRetry, RetryAbove: s.retryAbove,
-			MaxConnsPerSource: s.maxConnsPerSource, QlogDir: s.qlogDir})
+			MaxConnsPerSource: s.maxConnsPerSource, QlogDir: s.qlogDir, EnableLive: s.live != nil})
 	if err != nil {
 		return fmt.Errorf("error listening on %s: %w", addr, err)
 	}
@@ -382,6 +385,15 @@ func (s *server) serve(listener net.Listener) error {
 			if err := connection.SetDeadline(time.Time{}); err != nil {
 				log.Debugf("relay-%s: failed to clear handshake deadline: %v", connection.RemoteAddr().String(), err)
 				connection.Close()
+				return
+			}
+			if stream, ok := connection.(*quictransport.StreamConn); ok && s.live != nil && s.live.ServesLive(room) {
+				if err := handshake.sendAdmission(c, "ok"); err != nil {
+					log.Debugf("relay-%s: %v", connection.RemoteAddr().String(), err)
+					connection.Close()
+					return
+				}
+				s.live.ServeLive(s.stop.ctx, room, stream)
 				return
 			}
 			room, errCommunication = s.clientCommunication(c, handshake)
@@ -635,19 +647,21 @@ func (s *server) clientHandshake(c *comm.Comm, deadline, firstMessageDeadline ti
 	return
 }
 
+// sendAdmission answers the client's room request.
+func (h handshakeResult) sendAdmission(c *comm.Comm, payload string) error {
+	if h.fast {
+		return c.Send([]byte(payload))
+	}
+	encrypted, err := crypt.Encrypt([]byte(payload), h.strongKeyForEncryption)
+	if err != nil {
+		return err
+	}
+	return c.Send(encrypted)
+}
+
 func (s *server) clientCommunication(c *comm.Comm, handshake handshakeResult) (room string, err error) {
 	room = handshake.room
-	strongKeyForEncryption := handshake.strongKeyForEncryption
-	sendAdmission := func(payload string) error {
-		if handshake.fast {
-			return c.Send([]byte(payload))
-		}
-		encrypted, encryptErr := crypt.Encrypt([]byte(payload), strongKeyForEncryption)
-		if encryptErr != nil {
-			return encryptErr
-		}
-		return c.Send(encrypted)
-	}
+	sendAdmission := func(payload string) error { return handshake.sendAdmission(c, payload) }
 	if s.admissionLimits == nil {
 		s.admissionLimits = newAdmissionLimiter(s.sourceJoinLimit, s.roomJoinLimit, s.joinLimitWindow)
 	}

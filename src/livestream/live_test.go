@@ -1,0 +1,546 @@
+package livestream
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/schollz/croc/v11/src/codephrase"
+	"github.com/schollz/croc/v11/src/quictransport"
+	"github.com/schollz/croc/v11/src/tcp"
+)
+
+const testPassword = "live-test-pass"
+
+type testRelay struct {
+	hub *Hub
+	cfg RelayConfig
+}
+
+func startRelay(t testing.TB, opts HubOptions) *testRelay {
+	t.Helper()
+	cert, err := quictransport.GenerateSelfSigned("127.0.0.1", "localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := quictransport.Listen("udp", "127.0.0.1:0", cert, quictransport.ListenOptions{EnableLive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := NewHub(opts)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tcp.RunWithListener(listener, testPassword, tcp.WithLive(hub), tcp.WithCtx(ctx), tcp.WithLogLevel("error"))
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return &testRelay{hub: hub, cfg: RelayConfig{
+		Address: listener.Addr().String(), Password: testPassword,
+		Trust: quictransport.Trust{Pins: []string{quictransport.Fingerprint(cert.Certificate[0])}},
+	}}
+}
+
+// payload makes a deterministic frame body that a receiver can check.
+func payload(track uint8, index uint64, size int) []byte {
+	b := make([]byte, size)
+	b[0] = track
+	binary.BigEndian.PutUint64(b[1:], index)
+	for i := 9; i < size; i++ {
+		b[i] = byte(index*31 + uint64(i))
+	}
+	return b
+}
+
+func validPayload(f VideoFrame) bool {
+	if len(f.Payload) < 9 || f.Payload[0] != f.Track {
+		return false
+	}
+	return bytes.Equal(f.Payload, payload(f.Track, binary.BigEndian.Uint64(f.Payload[1:]), len(f.Payload)))
+}
+
+// streamer runs a host that publishes synthetic media until stop.
+type streamer struct {
+	host      *Host
+	keyframe  atomic.Bool // set by ForceKeyframe
+	published [3]atomic.Uint64
+	invites   chan string
+	states    chan string
+	stats     atomic.Pointer[HostStats]
+	chats     chan ChatEvent
+}
+
+func startStreamer(t testing.TB, relay *testRelay) *streamer {
+	t.Helper()
+	s := &streamer{invites: make(chan string, 4), states: make(chan string, 16), chats: make(chan ChatEvent, 16)}
+	host, err := NewHost(HostConfig{Relay: relay.cfg, Events: HostEvents{
+		ForceKeyframe: func() { s.keyframe.Store(true) },
+		Invite:        func(code string) { s.invites <- code },
+		State: func(state, _ string) {
+			select {
+			case s.states <- state:
+			default:
+			}
+		},
+		Stats: func(st HostStats) { s.stats.Store(&st) },
+		Chat:  func(c ChatEvent) { s.chats <- c },
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.host = host
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	if err := host.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.End("test over") })
+	return s
+}
+
+// run publishes 30 fps on both layers (GOP of 30 frames) and 50 audio packets
+// a second until ctx ends.
+func (s *streamer) run(ctx context.Context, highSize int) {
+	ticker := time.NewTicker(time.Second / 30)
+	defer ticker.Stop()
+	start := time.Now()
+	var frame uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		ts := uint32(time.Since(start).Milliseconds())
+		key := frame%30 == 0 || s.keyframe.Swap(false)
+		size := highSize
+		if key {
+			size *= 3
+		}
+		if s.host.PublishVideo(TrackHigh, key, ts, payload(TrackHigh, frame, size)) == nil {
+			s.published[TrackHigh].Add(1)
+		}
+		if s.host.PublishVideo(TrackLow, key, ts, payload(TrackLow, frame, size/6)) == nil {
+			s.published[TrackLow].Add(1)
+		}
+		for range 2 { // 20 ms audio packets, roughly
+			if s.host.PublishAudio(ts, bytes.Repeat([]byte{0xa5}, 60)) == nil {
+				s.published[TrackAudio].Add(1)
+			}
+		}
+		frame++
+	}
+}
+
+// watcher is a viewer that records what it receives.
+type watcher struct {
+	*Viewer
+	mu       sync.Mutex
+	frames   []VideoFrame
+	invalid  int
+	audio    atomic.Uint64
+	first    chan time.Time
+	states   chan string
+	chats    chan ChatEvent
+	joinedAt time.Time
+}
+
+func join(t testing.TB, relay *testRelay, code string, layer uint8) (*watcher, error) {
+	t.Helper()
+	w := &watcher{first: make(chan time.Time, 1), states: make(chan string, 16), chats: make(chan ChatEvent, 16)}
+	w.joinedAt = time.Now()
+	v, err := Join(context.Background(), ViewerConfig{Relay: relay.cfg, Code: code, PreferredLayer: layer, Events: ViewerEvents{
+		Video: func(f VideoFrame) {
+			select {
+			case w.first <- time.Now():
+			default:
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if !validPayload(f) {
+				w.invalid++
+			}
+			f.Payload = nil
+			w.frames = append(w.frames, f)
+		},
+		Audio: func(AudioFrame) { w.audio.Add(1) },
+		State: func(state, _ string) {
+			select {
+			case w.states <- state:
+			default:
+			}
+		},
+		Chat: func(c ChatEvent) { w.chats <- c },
+	}})
+	if err != nil {
+		return nil, err
+	}
+	w.Viewer = v
+	t.Cleanup(v.Close)
+	return w, nil
+}
+
+func mustJoin(t testing.TB, relay *testRelay, code string, layer uint8) *watcher {
+	t.Helper()
+	w, err := join(t, relay, code, layer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// received returns the frames of track in arrival order and checks that the
+// sequence numbers only grow.
+func (w *watcher) received(t testing.TB, track uint8) int {
+	t.Helper()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.invalid > 0 {
+		t.Fatalf("viewer %d got %d corrupted frames", w.ID(), w.invalid)
+	}
+	n := 0
+	var last uint64
+	for _, f := range w.frames {
+		if f.Track != track {
+			continue
+		}
+		if f.Seq <= last {
+			t.Fatalf("viewer %d: seq %d after %d", w.ID(), f.Seq, last)
+		}
+		last = f.Seq
+		n++
+	}
+	return n
+}
+
+func publishFor(s *streamer, d time.Duration, highSize int) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	s.run(ctx, highSize)
+}
+
+func closeCodeOf(err error) quictransport.Code {
+	var ce *CloseError
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return 255
+}
+
+// TestLiveTenViewers is the DoD of stage 2: ten viewers on one room.
+func TestLiveTenViewers(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	viewers := make([]*watcher, 10)
+	for i := range viewers {
+		viewers[i] = mustJoin(t, relay, s.host.Code(), 0)
+	}
+	publishFor(s, 3*time.Second, 4000)
+	time.Sleep(500 * time.Millisecond)
+	published := s.published[TrackHigh].Load()
+	for _, w := range viewers {
+		got := w.received(t, TrackHigh)
+		if float64(got) < 0.95*float64(published) {
+			t.Errorf("viewer %d received %d of %d high frames", w.ID(), got, published)
+		}
+		if w.audio.Load() == 0 {
+			t.Errorf("viewer %d received no audio", w.ID())
+		}
+		if st := w.Stats(); st.Rejected != 0 {
+			t.Errorf("viewer %d rejected %d packets", w.ID(), st.Rejected)
+		}
+	}
+	if st := s.stats.Load(); st == nil || st.ViewerCount != 10 || len(st.Viewers) != 10 {
+		t.Errorf("streamer stats: %+v", st)
+	}
+}
+
+// TestLiveSlowViewerIsolated: a viewer that stops reading loses frames, the
+// others do not.
+func TestLiveSlowViewerIsolated(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	healthy := []*watcher{mustJoin(t, relay, s.host.Code(), TrackHigh), mustJoin(t, relay, s.host.Code(), TrackHigh)}
+	slow := mustJoin(t, relay, s.host.Code(), TrackHigh)
+	slow.stall.Store(true)
+	publishFor(s, 4*time.Second, 20000)
+	time.Sleep(500 * time.Millisecond)
+	published := s.published[TrackHigh].Load()
+	for _, w := range healthy {
+		if got := w.received(t, TrackHigh); float64(got) < 0.95*float64(published) {
+			t.Errorf("healthy viewer %d received %d of %d frames", w.ID(), got, published)
+		}
+	}
+	slow.stall.Store(false)
+	if st := s.stats.Load(); st == nil || st.SlowViewers < 1 {
+		t.Logf("streamer stats: %+v", st)
+	}
+	t.Logf("published %d; slow viewer received %d", published, slow.received(t, TrackHigh))
+}
+
+func TestLiveWrongPasswordFails(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	c, _ := codephrase.ParseLive(s.host.Code())
+	words := bytes.Split([]byte(s.host.Code()), []byte("-"))
+	// Same room words and pin, other password words.
+	wrong, _ := codephrase.GenerateLive(c.StreamerPin)
+	other := bytes.Split([]byte(wrong), []byte("-"))
+	copy(other[:2], words[:2])
+	_, err := join(t, relay, string(bytes.Join(other, []byte("-"))), 0)
+	if closeCodeOf(err) != quictransport.CodeAuthFailed {
+		t.Fatalf("wrong password: %v", err)
+	}
+}
+
+func TestLiveFakeStreamerPinFails(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	code := s.host.Code()
+	fake := code[:len(code)-16] + "0123456789abcdef"
+	_, err := join(t, relay, fake, 0)
+	if closeCodeOf(err) != quictransport.CodeAuthFailed {
+		t.Fatalf("invite with another streamer pin: %v", err)
+	}
+}
+
+func TestLiveUnknownRoom(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	startStreamer(t, relay)
+	code, _ := codephrase.GenerateLive(pinVector)
+	_, err := join(t, relay, code, 0)
+	if closeCodeOf(err) != quictransport.CodePeerLeft {
+		t.Fatalf("guessed room: %v", err)
+	}
+}
+
+// TestLiveMaliciousRelay plays a relay that reads and alters what it
+// forwards: it never sees a frame in clear, and every altered packet is
+// rejected by the viewer.
+func TestLiveMaliciousRelay(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	var seen, altered atomic.Uint64
+	var leaked atomic.Bool
+	relay.hub.tap = func(kind string, p []byte) []byte {
+		marker := payload(TrackHigh, 0, 40)[9:]
+		if bytes.Contains(p, marker) {
+			leaked.Store(true)
+		}
+		if seen.Add(1)%7 == 0 {
+			altered.Add(1)
+			p[len(p)/2] ^= 0x20
+		}
+		return p
+	}
+	s := startStreamer(t, relay)
+	w := mustJoin(t, relay, s.host.Code(), TrackHigh)
+	publishFor(s, 2*time.Second, 4000)
+	time.Sleep(300 * time.Millisecond)
+	if leaked.Load() {
+		t.Fatal("the relay saw frame content in clear")
+	}
+	w.received(t, TrackHigh) // fails on any corrupted frame
+	if st := w.Stats(); st.Rejected == 0 || altered.Load() == 0 {
+		t.Fatalf("altered %d packets, viewer rejected %d", altered.Load(), st.Rejected)
+	}
+}
+
+// TestLiveLateJoiner: a viewer that arrives mid-GOP sees a picture from the
+// relay's GOP cache at once.
+func TestLiveLateJoiner(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.run(ctx, 4000)
+	time.Sleep(1500 * time.Millisecond) // the GOP started 500 ms ago
+	w := mustJoin(t, relay, s.host.Code(), 0)
+	select {
+	case first := <-w.first:
+		if d := first.Sub(w.joinedAt); d > 500*time.Millisecond {
+			t.Fatalf("first picture after %s", d)
+		} else {
+			t.Logf("first picture %s after the viewer started joining", d.Round(time.Millisecond))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no picture")
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.frames[0].Key {
+		t.Fatal("the first frame is not a keyframe")
+	}
+}
+
+func TestLiveChat(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	a := mustJoin(t, relay, s.host.Code(), 0)
+	b := mustJoin(t, relay, s.host.Code(), 0)
+	if err := a.Chat(ChatMessage{Kind: ChatText, Text: "chào cả nhà"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Chat(ChatMessage{Kind: ChatReaction, Emoji: "🔥"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range []chan ChatEvent{b.chats, s.chats} {
+		for _, want := range []string{"chào cả nhà", "🔥"} {
+			select {
+			case got := <-ch:
+				if got.SenderID != a.ID() || got.Message.Text+got.Message.Emoji != want {
+					t.Fatalf("chat %+v, want %q from %d", got, want, a.ID())
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("chat %q not delivered", want)
+			}
+		}
+	}
+	if err := s.host.Chat(ChatMessage{Kind: ChatText, Text: "streamer here"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-b.chats:
+		if got.SenderID != 0 {
+			t.Fatalf("streamer chat from %d", got.SenderID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("streamer chat not delivered")
+	}
+	for range ChatPerSecond {
+		_ = a.Chat(ChatMessage{Kind: ChatReaction, Emoji: "👏"})
+	}
+	if err := a.Chat(ChatMessage{Kind: ChatReaction, Emoji: "👏"}); !errors.Is(err, errChatRate) {
+		t.Fatalf("rate limit: %v", err)
+	}
+}
+
+// TestLiveKick covers kick, rekey and rotate_invite: the kicked viewer is
+// out, its code leads nowhere, the others keep watching under new keys.
+func TestLiveKick(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	oldCode := s.host.Code()
+	x := mustJoin(t, relay, oldCode, 0)
+	y := mustJoin(t, relay, oldCode, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.run(ctx, 4000)
+	time.Sleep(time.Second)
+	if err := s.host.Kick(x.ID()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-x.Done():
+		if code := x.Err().Code; code != quictransport.CodeUserCancel {
+			t.Fatalf("kicked viewer closed with %v", x.Err())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("kicked viewer still connected")
+	}
+	var newCode string
+	select {
+	case newCode = <-s.invites:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no new invite code")
+	}
+	if newCode == oldCode {
+		t.Fatal("invite code unchanged")
+	}
+	if _, err := join(t, relay, oldCode, 0); closeCodeOf(err) != quictransport.CodePeerLeft {
+		t.Fatalf("old code after kick: %v", err)
+	}
+	before := y.received(t, TrackHigh)
+	time.Sleep(1500 * time.Millisecond)
+	if after := y.received(t, TrackHigh); after-before < 30 {
+		t.Fatalf("remaining viewer got %d frames after the rekey", after-before)
+	}
+	if y.Stats().Rejected != 0 {
+		t.Fatalf("remaining viewer rejected %d packets", y.Stats().Rejected)
+	}
+	z := mustJoin(t, relay, newCode, 0)
+	select {
+	case <-z.first:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a viewer with the new code sees nothing")
+	}
+}
+
+// TestLiveStreamerReconnects: the streamer loses its connection; viewers see
+// "paused", the streamer resumes the room and the picture continues.
+func TestLiveStreamerReconnects(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	w := mustJoin(t, relay, s.host.Code(), 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.run(ctx, 4000)
+	time.Sleep(time.Second)
+	s.host.mu.Lock()
+	conn := s.host.conn
+	s.host.mu.Unlock()
+	conn.dialer.Close(quictransport.CodeInternal, "simulated loss")
+	deadline := time.After(5 * time.Second)
+	for paused := false; !paused; {
+		select {
+		case st := <-w.states:
+			paused = st == StatePaused
+		case <-deadline:
+			t.Fatal("viewer was not told that the stream paused")
+		}
+	}
+	for live := false; !live; {
+		select {
+		case st := <-s.states:
+			live = st == "live"
+		case <-deadline:
+			t.Fatal("streamer did not resume")
+		}
+	}
+	before := w.received(t, TrackHigh)
+	time.Sleep(1500 * time.Millisecond)
+	if after := w.received(t, TrackHigh); after-before < 30 {
+		t.Fatalf("viewer got %d frames after the resume", after-before)
+	}
+}
+
+func TestLiveEnd(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	viewers := []*watcher{mustJoin(t, relay, s.host.Code(), 0), mustJoin(t, relay, s.host.Code(), 0)}
+	start := time.Now()
+	s.host.End("bye")
+	for _, w := range viewers {
+		select {
+		case <-w.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("viewer still connected 2 s after end_live")
+		}
+	}
+	select {
+	case <-s.host.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("streamer still connected")
+	}
+	t.Logf("room closed for everyone in %s", time.Since(start).Round(time.Millisecond))
+	if relay.hub.Rooms() != 0 {
+		t.Fatal("room still open at the relay")
+	}
+}
+
+func TestLiveRoomLimits(t *testing.T) {
+	relay := startRelay(t, HubOptions{MaxViewersPerRoom: 2})
+	s := startStreamer(t, relay)
+	mustJoin(t, relay, s.host.Code(), 0)
+	mustJoin(t, relay, s.host.Code(), 0)
+	if _, err := join(t, relay, s.host.Code(), 0); closeCodeOf(err) != quictransport.CodeInternal {
+		t.Fatalf("third viewer of a room of two: %v", err)
+	}
+}

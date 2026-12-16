@@ -125,3 +125,38 @@ func RelayConfig() *quic.Config {
 		Allow0RTT:                      false,
 	}
 }
+
+// Live streaming (src/livestream) adds unidirectional streams, one per video
+// frame, and DATAGRAM frames (RFC 9221) for audio.
+const (
+	// LiveClientUniStreams bounds the video frames in flight to a client,
+	// LiveRelayUniStreams those from one client to the relay.
+	LiveClientUniStreams = 256
+	LiveRelayUniStreams  = 128
+	// LiveMaxIdleTimeout is the idle timeout a live client asks for. The
+	// connection uses the smaller value of the two peers (RFC 9000 §10.1),
+	// so the relay keeps MaxIdleTimeout for file transfers.
+	LiveMaxIdleTimeout = 10 * time.Second
+	// LiveKeepAlivePeriod keeps the path busy below that timeout.
+	LiveKeepAlivePeriod = 3 * time.Second
+)
+
+// LiveClientConfig is ClientConfig for a streamer or viewer of a live room.
+func LiveClientConfig() *quic.Config {
+	conf := ClientConfig()
+	conf.EnableDatagrams = true
+	conf.MaxIncomingUniStreams = LiveClientUniStreams
+	conf.MaxIdleTimeout = LiveMaxIdleTimeout
+	conf.KeepAlivePeriod = LiveKeepAlivePeriod
+	return conf
+}
+
+// LiveRelayConfig is RelayConfig for a relay that also serves live rooms. The
+// relay cannot tell a live client from a file transfer before its first
+// stream, so the configuration covers both kinds of client.
+func LiveRelayConfig() *quic.Config {
+	conf := RelayConfig()
+	conf.EnableDatagrams = true
+	conf.MaxIncomingUniStreams = LiveRelayUniStreams
+	return conf
+}

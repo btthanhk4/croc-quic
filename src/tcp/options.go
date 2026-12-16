@@ -1,10 +1,13 @@
 package tcp
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/schollz/croc/v11/src/quictransport"
 )
 
 // TODO: maybe export from logger library?
@@ -217,6 +220,25 @@ func WithMaxConnectionsPerSource(limit int) serverOptsFunc {
 func WithQlogDir(dir string) serverOptsFunc {
 	return func(s *server) error {
 		s.qlogDir = dir
+		return nil
+	}
+}
+
+// LiveServer serves the clients of live rooms.
+type LiveServer interface {
+	// ServesLive reports whether room names a live room.
+	ServesLive(room string) bool
+	// ServeLive owns the stream and its QUIC connection until it returns.
+	// The relay handshake is complete and the client has its "ok".
+	ServeLive(ctx context.Context, room string, stream *quictransport.StreamConn)
+}
+
+// WithLive lets the relay serve live rooms next to file transfers. Their
+// clients skip the pairing and the admission limits of file transfers: live
+// has limits of its own.
+func WithLive(live LiveServer) serverOptsFunc {
+	return func(s *server) error {
+		s.live = live
 		return nil
 	}
 }
