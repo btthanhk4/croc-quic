@@ -1,0 +1,5 @@
+[42900:79196:1217/230038.714:ERROR:components\named_mojo_ipc_server\named_mojo_server_endpoint_connector_win.cc:200] Failed to claim pipe name plugin_browser_pipe_Default_; another process may already own it: Access is denied. (0x5)
+
+DevTools listening on ws://127.0.0.1:9877/devtools/browser/e47eb829-c9bf-4921-9539-2edc52809e49
+[42900:63444:1217/230040.076:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.
+[42900:63444:1217/230113.088:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.

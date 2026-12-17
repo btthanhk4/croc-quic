@@ -1,0 +1,6 @@
+{
+  "pass": true,
+  "summary": "only UDP 9009 allowed in all nodes: sender rc=0, receiver rc=0, files ok",
+  "sha256_checked": true,
+  "checked": "2026-12-17T15:54:58+00:00"
+}

@@ -316,14 +316,17 @@ Các bản tóm tắt dựng lại được bằng `benchmark/analysis/stall_rep
 - `docs/report.md`: đầy đủ, gồm kết quả theo giả thuyết (§5) và tối ưu có căn cứ (§7).
 - Bản trình bày: báo cáo PDF và slide (giữ ngoài repo vì có thông tin cá nhân của sinh viên), kịch bản demo `docs/demo.md`.
 
-## Tối ưu tốc độ đợt hai (17/12/2026)
+## Tối ưu tốc độ (17/12/2026)
 
 Nhánh `opt/speed-1712`. Nội dung, cách đo và kết quả: `docs/speed-1712.md`.
 
-- **Đã làm:** giả lập 4 luồng Reno khi truyền tệp (vá quic-go trong `third_party/quic-go`), vào relay trực tiếp trong TLS, vào phòng song song với làm nóng bộ giải mã, keyframe làm nóng nhúng sẵn, streamer tự nối lại.
-- **Đã đo:** OPT1 (252 lượt), OPT2 (108), OPT3 (48), không lượt nào hỏng; LS-AC2, LS-AC5, trình duyệt một máy và qua Sydney. Lần chạy LS-AC5 và LS-AC2 đầu tiên không có dữ liệu vì `coexist.py` đã gỡ lab; hai script giờ kiểm lab trước, và đã chạy lại.
-- **Đã bỏ:** bộ đệm tiếng co giãn theo jitter; giả lập 4 luồng cho kết nối tới viewer.
-- **Còn mở:** relay công khai ở Sydney vẫn chạy bản trước đợt này.
+- **Đã làm:** 12 thay đổi, gồm điều khiển tắc nghẽn (4 luồng Reno, không giảm tốc vì mất gói ngẫu nhiên, cửa sổ đầu theo RTT), cắt vòng chờ (vào relay trong TLS, gối đầu bắt tay, gửi liền mạch), CPU và dung lượng (GRO, GSO 45 gói, DEFLATE), và livestream (vào phòng trong hai vòng, làm nóng bằng keyframe nhúng sẵn, streamer tự nối lại).
+- **Kiểm tra:** CI đầy đủ ở commit `524d0213` (bản giao): gofmt, vet, staticcheck, build, test và race đều qua, 0 data race (`benchmark/results/ci/20261217-162812/`; README ở đó kể hai lượt race trượt vì thiếu CPU). Bộ kiểm bản vá quic-go qua ở `92f9ca79` (`ci/20261217-142033/`), mã `third_party/` không đổi từ đó.
+- **Nghiệm thu chạy lại trên bản giao:** AC-2, AC-3, AC-4, AC-5 và kiểm pcap theo RFC đều đạt (`benchmark/results/acceptance-final/`). Lần đầu AC-5 trượt vì thông báo lỗi không nêu UDP; đã sửa ở `524d0213`.
+- **Đã đo:** OPT3 tới OPT8 và OPT10, 1.124 lượt, 940 lượt đo, không lượt nào hỏng; LS-AC2, LS-AC5; trình duyệt một máy, qua Sydney và qua relay trên laptop (LAN).
+- **Dừng sớm hoặc chưa đo:** OPT8 dừng ở 56/72 lượt; OPT6 có 6 lượt mỗi ô, OPT3 có 5. Thời gian truyền tệp nén được chưa đo, chỉ có dung lượng sau nén. Phần lab của AC-6 và AC-8 (tệp 5 GiB) chưa chạy lại trên bản cuối; kết quả trong bảng nghiệm thu là của bản đầu. Test Go của AC-1, AC-6, AC-7 và AC-8 vẫn chạy trong CI của bản cuối.
+- **Đã bỏ:** BBR, gộp chunk, PGO, bộ đệm tiếng co giãn theo jitter; lý do ở `speed-1712.md`.
+- **Relay công khai ở Sydney:** chạy bản cuối từ tối 17/12; bản trước giữ ở `/usr/bin/croc.pre-speed`.
 
 ## Việc còn mở khác
 

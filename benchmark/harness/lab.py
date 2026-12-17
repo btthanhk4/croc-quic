@@ -723,7 +723,7 @@ def environment():
                 "net.ipv4.tcp_rmem", "net.ipv4.tcp_wmem", "net.core.default_qdisc"):
         env[key] = run(["sysctl", "-n", key], check=False).strip()
         env[key + "@cq-rly"] = run(nsexec("cq-rly", ["sysctl", "-n", key]), check=False).strip()
-    env["quic_go_congestion_control"] = "Reno (quic-go v0.66.0 default; croc-quic leaves it unchanged)"
+    env["quic_go_congestion_control"] = "Reno (quic-go v0.66.0; from 2026-12-17 patched, see third_party/quic-go/CROC-QUIC-PATCH.md)"
     env["ethtool_k"] = {}
     for _, (ns1, if1, _), (ns2, if2, _) in LINKS:
         for ns, ifname in ((ns1, if1), (ns2, if2)):

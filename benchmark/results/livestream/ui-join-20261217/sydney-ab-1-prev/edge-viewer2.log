@@ -1,0 +1,3 @@
+[95304:31100:1217/225849.157:ERROR:components\named_mojo_ipc_server\named_mojo_server_endpoint_connector_win.cc:200] Failed to claim pipe name plugin_browser_pipe_Default_; another process may already own it: Access is denied. (0x5)
+
+DevTools listening on ws://127.0.0.1:9811/devtools/browser/ddb55455-64e0-480d-ac37-979efaf85e71

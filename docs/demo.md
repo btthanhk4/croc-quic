@@ -19,8 +19,9 @@ Demo khoảng 8 phút, đặt sau slide "6. Demo". Thầy sẽ thấy sáu đi�
 - [ ] Security Group của máy EC2 mở inbound UDP 9009.
 - [ ] Cài Wireshark (kèm Npcap) trên laptop. Máy hiện chưa có.
 - [ ] Thư mục demo trên laptop có:
-  - `croc-quic.exe` (bản Windows có lệnh `croc live`, bản tối ưu tốc độ ngày 17/12, commit `2a783737`; SHA-256 bắt đầu bằng `c00f855414f37a12`). Relay ở Sydney còn chạy bản trước; client mới vẫn dùng được với nó;
+  - `croc-quic.exe` (bản Windows có lệnh `croc live`, bản cuối ngày 17/12, mã nguồn ở commit `524d0213`; SHA-256 bắt đầu bằng `f19e5b53d4d9af75`). Relay ở Sydney chạy cùng bản này;
   - `demo-env.ps1`;
+  - `relay-lan.ps1` (chạy relay ngay trên laptop, mục 3b; bản gốc ở `docs/demo/`);
   - `demo-20MiB.bin` (tệp ngẫu nhiên).
 - [ ] Tạo tệp lớn cho phần ngắt và chạy lại, dữ liệu ngẫu nhiên (không nén được), trong PowerShell:
 
@@ -154,7 +155,7 @@ Sau khoảng 5 giây, lệnh thoát với mã 1:
 no QUIC response from relay <IP>:9011 over UDP before the deadline (croc-quic does not fall back to TCP)
 ```
 
-Lần chạy thử ngày 15/12 thoát sau 5,6 giây.
+Lần chạy thử ngày 17/12 với bản cuối thoát sau 5,1 giây.
 
 > "croc-quic không lén lùi về TCP. Khi UDP bị chặn, nó báo đúng nguyên nhân."
 
@@ -180,7 +181,7 @@ Lần chạy thử ngày 15/12 thoát sau 5,6 giây.
 5. Nếu còn thời gian, đổi nguồn ở Studio (Webcam ↔ Cam ảo): Player không bị ngắt.
 6. Bấm **⏹ Kết thúc live** ở Studio: Player báo phiên đã kết thúc trong khoảng 1 giây.
 
-Lượt chạy ngày 17/12 qua relay ở Sydney, dùng Edge không giao diện và cam ảo: 30 khung/s, hình hiện sau 171 ms kể từ lúc Studio đọc khung, không khung nào bị bỏ (`benchmark/results/livestream/ui-inet-20261217T011542Z/`). Với bản tối ưu, từ lúc trang Player mở tới khi thấy hình mất khoảng 1,1 giây, bản trước mất khoảng 3,4 giây (`ui-inet-opt-20261217/`).
+Lượt chạy ngày 17/12 qua relay ở Sydney, dùng Edge không giao diện và cam ảo: 30 khung/s, hình hiện sau 171 ms kể từ lúc Studio đọc khung, không khung nào bị bỏ (`benchmark/results/livestream/ui-inet-20261217T011542Z/`). Với bản cuối, từ lúc trang Player mở tới khi thấy hình mất 0,8–1,0 giây (`ui-join-20261217/`); bản đầu mất 3,3–3,5 giây (`ui-inet-opt-20261217/`).
 
 > "Cùng relay đó, cùng cổng UDP 9009, giờ làm SFU: streamer gửi lên một lần, relay chép bản mã tới từng người xem. Relay không có khóa, nên không xem được hình. Mã mời gồm 6 từ: hai từ để relay tìm phòng, bốn từ là mật khẩu PAKE để người xem nhận khóa từ streamer. Phần hex cuối ghim khóa công khai của streamer, nên relay không giả được streamer."
 
@@ -201,6 +202,26 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
   CROC_PASS="$(sudo cat /etc/croc-quic/pass)" ~/croc-build/croc-quic --yes --out /tmp/demo-rx
 ```
 
+## 3b. Demo trong một mạng LAN, không cần AWS
+
+Một laptop chạy luôn relay; các máy cùng Wi-Fi trỏ vào địa chỉ LAN của nó. Gửi tệp và livestream dùng y như mục 2, vẫn chỉ QUIC trên UDP 9009.
+
+1. Ở máy A: `. .\relay-lan.ps1`. Script mở relay trong một cửa sổ riêng, trỏ cửa sổ hiện tại sang relay đó và in ra một dòng cho máy khác.
+2. Dán dòng đó vào PowerShell ở máy B, rồi làm các bước 2–7.
+3. Đóng cửa sổ relay để tắt. Quay lại Sydney bằng `. .\demo-env.ps1`.
+
+Cần để ý:
+
+- **Tường lửa Windows:** lần đầu phải bấm **Allow access**. Chưa bấm thì Windows chặn, máy khác báo `no QUIC response`. Script tự kiểm và in lệnh sửa.
+- **Wi-Fi trường** thường cách ly các máy: dùng hotspot điện thoại.
+- **Laptop có VPN:** nếu script chọn nhầm địa chỉ, thêm `-Ip <địa chỉ Wi-Fi>`.
+- Chứng chỉ của relay này là tự ký và đổi mỗi lần bật, nên vân tay cũng đổi: dán lại dòng mới.
+- Mật khẩu relay là `pass123`, mặc định của croc. Người cùng mạng có thể dùng nhờ relay, nhưng không đọc được tệp hay buổi phát: khóa của chúng sinh từ mã mời.
+
+Chạy thử ngày 17/12 với mọi tiến trình trên một laptop, qua địa chỉ LAN của nó: 20 MiB hết 0,2–0,5 giây, hash khớp; livestream 30 khung/s với hai người xem (`ui-join-20261217/lan-1-new/`). Máy thứ hai thật chưa thử: cần thử một lần trước buổi demo.
+
+> "Relay không gắn với AWS. Nó là một tệp chạy, đặt ở đâu cũng được, kể cả trên laptop này. croc gốc dò máy trong LAN bằng UDP quảng bá rồi nối TCP; nhóm bỏ đường đó vì đặc tả chỉ cho phép QUIC."
+
 ## 4. Khi có sự cố
 
 | Sự cố | Dấu hiệu | Cách xử lý |
@@ -208,7 +229,7 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
 | Mạng trường chặn UDP | `no QUIC response … over UDP` ngay ở bước 2 | Phát hotspot từ điện thoại; nói luôn: "đây đúng là kịch bản AC-5" |
 | `relay admission rejected` | bên nhận báo ngay sau `connecting...` | Room cũ còn treo. Dùng mã mới với 4 ký tự đầu khác |
 | `bad password` | lỗi khi vào relay | `demo-env.ps1` chưa đọc được mật khẩu. Chạy lại script, hoặc gõ tay khi được hỏi |
-| Máy EC2 tắt hoặc relay chết | không có phản hồi QUIC | `sudo systemctl restart croc-quic` ở D. Nếu không vào được máy: chạy relay ngay trên laptop bằng `.\croc-quic.exe relay` (mật khẩu mặc định `pass123`), rồi ở A và B đặt `CROC_RELAY=127.0.0.1:9009`, `CROC_PASS=pass123` và `CROC_RELAY_CERT_SHA256` bằng vân tay relay in ra |
+| Máy EC2 tắt hoặc relay chết | không có phản hồi QUIC | `sudo systemctl restart croc-quic` ở D. Nếu không vào được máy: chuyển sang relay trên laptop bằng `. .\relay-lan.ps1` (mục 3b) |
 | Truyền chậm vì mạng yếu | bước 5 quá lâu | Ngắt sớm hơn, khoảng 20%, hoặc dùng tệp nhỏ hơn |
 | Studio báo không mã hóa được H.264 hoặc Opus | dòng trạng thái đỏ ở Studio | Mở trang bằng Edge hoặc Chrome bản mới (chạy `croc-quic.exe live --no-browser` rồi dán địa chỉ) |
 | Bấm Webcam mà không có hình | Studio báo lỗi thiết bị | Ứng dụng khác đang giữ camera (Zoom, Teams). Đóng nó, hoặc bấm **🧪 Cam ảo** |
@@ -217,15 +238,19 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
 
 ## 5. Câu hỏi thầy có thể hỏi
 
-- **Vì sao thiết lập phiên nhanh hơn?** TCP: mỗi kết nối dữ liệu bắt tay TCP rồi bắt tay lại với relay. QUIC gộp xác thực relay vào TLS 1.3 của một lần bắt tay, và stream dữ liệu vào room ngay. Đo được: bản đầu bớt đúng 2 RTT ở RTT 20–200 ms (report §5.1). Bản sau tối ưu gửi mật khẩu relay và tên room ngay trong khung đầu tiên, bớt thêm một vòng client–relay: ở RTT 100 ms còn 315 ms, croc TCP là 576 ms (OPT2).
-- **Mất gói thì sao?** Bản đầu chậm hơn croc TCP 29–105% khi mất gói từ 1%, vì bốn stream chung một cửa sổ tắc nghẽn, còn croc TCP có 4 kết nối với 4 cwnd riêng (E3, E5). Bản sau tối ưu cho một kết nối giả lập 4 luồng Reno: mất gói thì cửa sổ nhân 0,925 thay vì 0,7, mỗi RTT tăng 4 gói thay vì 1. Đo lại (OPT1): ở mất gói 1%, goodput từ 36 lên 89 Mbit/s, croc TCP đạt 58; từ 0,5% tới 5% nhanh hơn croc TCP 24–68%.
-- **Giả lập 4 luồng có lấn át người khác không?** Có lấn hơn croc TCP, và nhóm đã đo (OPT3). Khi tranh một đường 100 Mbit/s với 4 luồng TCP khác, croc-quic chiếm 61% nếu hàng đợi ngắn và 43% nếu hàng đợi dài; croc TCP chiếm 35% và 24%. Mức chia đều theo luồng là 50%.
-- **Vì sao phải vá quic-go?** quic-go v0.66.0 chỉ có Reno và không cho chỉnh tham số tắc nghẽn. Nhóm chép thư viện vào `third_party/quic-go` và thêm một trường cấu hình `CongestionFlows`, sửa năm tệp. Cách tính giống Chromium.
+- **Vì sao thiết lập phiên nhanh hơn?** TCP: mỗi kết nối dữ liệu bắt tay TCP rồi bắt tay lại với relay. QUIC gộp xác thực relay vào TLS 1.3 của một lần bắt tay, và stream dữ liệu vào room ngay. Bản đầu bớt đúng 2 RTT ở RTT 20–200 ms (report §5.1). Bản cuối gửi mật khẩu relay và tên room ngay trong khung đầu tiên, và làm song song những bước không phải chờ nhau: ở RTT 100 ms còn 215 ms, croc TCP là 576 ms (OPT4).
+- **Tệp nhỏ nhanh hơn nhờ đâu?** croc xin từng tệp lớn hoặc từng gói tệp nhỏ, chờ báo, rồi mới gửi. Bản cuối gửi luôn tối đa 8 MiB đầu tiên ngay sau PAKE, và xin trước các phần kế tiếp. Tệp 64 KiB ở RTT 300 ms: croc TCP 2,9 s, bản đầu 2,5 s, bản cuối 0,8 s (OPT4). 200 tệp 4 KiB ở RTT 20 ms: 415 ms còn 152 ms (OPT6); croc gốc đã gom tệp nhỏ thành gói, nên phần nhanh thêm là nhờ không phải chờ giữa các gói.
+- **Gửi trước khi người nhận đồng ý có an toàn không?** Dữ liệu chỉ đi sau khi PAKE xong, vẫn mã hóa đầu-cuối, và nằm trong bộ nhớ của bên nhận. Không byte nào xuống đĩa trước khi người nhận bấm `y`. Từ chối thì chỉ phí tối đa 8 MiB băng thông.
+- **Mất gói thì sao?** Bản đầu chậm hơn croc TCP 62–133% khi mất gói từ 1%, vì bốn stream chung một cửa sổ tắc nghẽn, còn croc TCP có 4 kết nối với 4 cwnd riêng (E3, E5). Bản cuối sửa hai chỗ: một kết nối giả lập 4 luồng Reno, và không giảm tốc khi gói mất mà RTT không tăng, vì đó là gói hỏng trên đường chứ không phải tắc nghẽn. Đo lại (OPT5): từ 0,5% tới 5% bản cuối giữ 94 Mbit/s, nhanh hơn croc TCP 46–86%. Ở RTT 290 ms, mất gói 1%: croc TCP 56,5 s, bản cuối 3,0 s (OPT8).
+- **Như vậy có phải là bỏ qua tắc nghẽn không?** Không bỏ qua hoàn toàn, nhưng nhường ít. Nó giảm tốc như Reno khi RTT cho thấy hàng đợi đang đầy, hoặc khi tỉ lệ mất quá 10%. Khi đi chung với luồng TCP khác thì cách nhận biết này bỏ sót nhiều lần nghẽn; số đo ở câu dưới. Lab bỏ gói ngẫu nhiên; mạng thật thường mất theo cụm, và nhóm chưa đo trường hợp đó.
+- **Có lấn át người khác không?** Có, và đây là hạn chế lớn nhất của bản cuối. Khi tranh một đường 100 Mbit/s với 4 luồng TCP khác, nó chiếm 76–85%; croc TCP chiếm 38–39%, chia đều là 50% (OPT3). Phần lớn do giả lập 4 luồng; việc không giảm tốc khi mất gói ngẫu nhiên đẩy thêm. Nên dùng trên đường truyền của riêng mình. Hướng sửa: giảm số luồng giả lập khi thấy có luồng khác.
+- **Sao không dùng BBR?** Nhóm đã cài và đo thử: BBR không nhanh hơn ở điểm nào mà cần nhiều mã hơn (`benchmark/results/explore/README.md`).
+- **Vì sao phải vá quic-go?** quic-go v0.66.0 chỉ có Reno và không cho chỉnh tham số tắc nghẽn. Nhóm chép thư viện vào `third_party/quic-go` rồi thêm các cấu hình cần thiết; mọi chỗ sửa ghi ở `third_party/quic-go/CROC-QUIC-PATCH.md`.
 - **Bỏ PAKE với relay có yếu đi không?** Không. PAKE đó của croc v11 dùng khóa cố định ghi sẵn trong mã. Ở croc-quic, TLS 1.3 đã kiểm chứng chỉ của relay trước khi gửi mật khẩu. PAKE giữa hai người dùng, là phần bảo vệ tệp, giữ nguyên.
 - **Relay có đọc được tệp không?** Không. TLS của QUIC chỉ kéo tới relay; bên trong, croc mã hóa đầu-cuối bằng khóa từ PAKE giữa hai peer. Relay chỉ chép ciphertext.
 - **Vì sao tắt 0-RTT?** Dữ liệu 0-RTT có thể bị phát lại (replay), mà lợi chỉ là 1 RTT cho client đã từng kết nối. Bản đầu đã bớt 2 RTT mà không cần 0-RTT.
-- **Vì sao relay tốn CPU?** Relay kết thúc hai kết nối QUIC, nên phải giải mã từng gói rồi mã hóa lại; relay TCP chỉ chép byte. Relay chiếm 43% CPU của croc-quic. quic-go còn nhận từng gói một (không có GRO), nên syscall chiếm 33% CPU của receiver.
-- **Số liệu có đáng tin không?** Mỗi ô có ít nhất 10 lượt đo, thứ tự xáo ngẫu nhiên. Có CI95 bootstrap. Chỉ gọi là khác biệt khi CI không chứa 0 và chênh ít nhất 5%. Dữ liệu thô nằm trong repo; bảng và biểu đồ sinh lại bằng hai lệnh. Các batch đo trên laptop bị loại vì đồng hồ WSL2 chạy nhanh 1,5–1,9%.
+- **Vì sao relay tốn CPU?** Relay kết thúc hai kết nối QUIC, nên phải giải mã từng gói rồi mã hóa lại; relay TCP chỉ chép byte. Relay chiếm 43% CPU của croc-quic ở bản đầu. Bản cuối nhận và gửi nhiều gói mỗi lần gọi kernel (GRO, GSO), nhưng vẫn phải mã hóa lại, nên CPU vẫn cao hơn croc TCP khoảng 3 lần ở 100 Mbit/s.
+- **Số liệu có đáng tin không?** Phần lớn các ô có ít nhất 10 lượt đo, thứ tự xáo ngẫu nhiên; ô nào ít hơn (OPT3, OPT6, OPT8, bộ 200 tệp của E8) thì báo cáo ghi rõ số lượt. Có CI95 bootstrap. Chỉ gọi là khác biệt khi CI không chứa 0 và chênh ít nhất 5%. Dữ liệu thô nằm trong repo; bảng và biểu đồ sinh lại bằng hai lệnh. Các batch đo trên laptop bị loại vì đồng hồ WSL2 chạy nhanh 1,5–1,9%.
 - **Có dùng được với croc gốc không?** Không. Đây là lựa chọn có chủ đích (F-10): croc-quic không nói TCP.
 - **Nếu UDP bị chặn thì sao?** Lệnh thoát sau khoảng 5 giây và nêu rõ UDP (AC-5, bước 6). Không lùi về TCP, để không che giấu vấn đề.
 - **Relay có xem được livestream không?** Không. Mỗi khung được ký Ed25519 và mã hóa AES-GCM bằng khóa chỉ streamer và người xem có, nhận qua PAKE. Relay chỉ đọc phần header rõ (track, keyframe, số thứ tự) để định tuyến. Test cho relay độc hại tìm nội dung rõ trong mọi gói: không thấy; relay sửa gói: viewer từ chối hết.

@@ -1,0 +1,36 @@
+ok  	github.com/schollz/croc/v11	2.267s
+?   	github.com/schollz/croc/v11/benchmark/livebench	[no test files]
+ok  	github.com/schollz/croc/v11/internal/cli	1.022s
+?   	github.com/schollz/croc/v11/security/pqpake/go-peer	[no test files]
+ok  	github.com/schollz/croc/v11/src/benchtiming	1.018s
+ok  	github.com/schollz/croc/v11/src/bundle	1.023s
+ok  	github.com/schollz/croc/v11/src/cli	1.182s
+ok  	github.com/schollz/croc/v11/src/codephrase	1.390s
+ok  	github.com/schollz/croc/v11/src/comm	1.494s
+ok  	github.com/schollz/croc/v11/src/compress	1.204s
+ok  	github.com/schollz/croc/v11/src/croc	195.208s
+ok  	github.com/schollz/croc/v11/src/crypt	1.440s
+ok  	github.com/schollz/croc/v11/src/install	1.043s
+--- FAIL: TestLiveTenViewers (4.82s)
+    live_test.go:281: viewer 3 received 54 of 83 high frames
+    live_test.go:281: viewer 5 received 71 of 83 high frames
+    live_test.go:281: viewer 7 received 75 of 83 high frames
+    live_test.go:281: viewer 8 received 76 of 83 high frames
+FAIL
+FAIL	github.com/schollz/croc/v11/src/livestream	33.349s
+ok  	github.com/schollz/croc/v11/src/livestream/webui	2.539s
+ok  	github.com/schollz/croc/v11/src/logger	1.032s
+ok  	github.com/schollz/croc/v11/src/message	1.109s
+ok  	github.com/schollz/croc/v11/src/mnemonicode	1.041s
+ok  	github.com/schollz/croc/v11/src/models	1.754s
+ok  	github.com/schollz/croc/v11/src/pakekey	3.463s
+ok  	github.com/schollz/croc/v11/src/quictransport	8.299s
+ok  	github.com/schollz/croc/v11/src/receivefs	1.705s
+ok  	github.com/schollz/croc/v11/src/redact	1.061s
+ok  	github.com/schollz/croc/v11/src/sas	1.102s
+ok  	github.com/schollz/croc/v11/src/tailcattransport	1.018s
+ok  	github.com/schollz/croc/v11/src/tcp	15.047s
+ok  	github.com/schollz/croc/v11/src/termui	1.025s
+ok  	github.com/schollz/croc/v11/src/utils	8.431s
+?   	github.com/schollz/croc/v11/src/version	[no test files]
+FAIL

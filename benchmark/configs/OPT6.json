@@ -36,7 +36,7 @@
   ],
   "notes": [
     "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test.",
-    "Each file costs the two step-by-step systems a fixed number of round trips, so their time grows with the number of files: 1000 files at 100 ms would take about 7 minutes a run. 100 and 200 files show the same cost per file.",
+    "croc v11 already packs files of up to 1 MiB into bundles; between bundles and large files the two step-by-step systems wait a few round trips.",
     "6 measured runs per cell after 1 warm-up, as in the mixed set of E8."
   ]
 }

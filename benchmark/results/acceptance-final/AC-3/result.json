@@ -1,0 +1,45 @@
+{
+  "pass": true,
+  "summary": "TCP sockets: 0; relay UDP ports ['9009']; UDP sockets per client {'snd': 1, 'rcv': 1}",
+  "tcp_sockets": {
+    "snd": [],
+    "rly": [],
+    "rcv": []
+  },
+  "udp_sockets": {
+    "snd": [
+      [
+        "udp",
+        "UNCONN",
+        "0",
+        "0",
+        "*:52208",
+        "*:*",
+        "users:((\"croc-quic-r5\",pid=205054,fd=5))"
+      ]
+    ],
+    "rly": [
+      [
+        "udp",
+        "UNCONN",
+        "0",
+        "0",
+        "*:9009",
+        "*:*",
+        "users:((\"croc-quic-r5\",pid=205034,fd=5))"
+      ]
+    ],
+    "rcv": [
+      [
+        "udp",
+        "UNCONN",
+        "0",
+        "0",
+        "*:52966",
+        "*:*",
+        "users:((\"croc-quic-r5\",pid=205047,fd=5))"
+      ]
+    ]
+  },
+  "checked": "2026-12-17T15:54:54+00:00"
+}

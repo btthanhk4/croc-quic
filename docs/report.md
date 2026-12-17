@@ -4,7 +4,7 @@
 
 ## 1. Tóm tắt
 
-> Báo cáo này đo bản croc-quic đầu tiên (14/12/2026). Đợt tối ưu tốc độ ngày 17/12 có số đo riêng ở [`speed-1712.md`](speed-1712.md): mất gói 0,5–5 % giờ nhanh hơn croc TCP 24–68 %, thiết lập phiên nhanh hơn 44–45 %. Các mục dưới giữ nguyên số của bản đầu.
+> Báo cáo này đo bản croc-quic đầu tiên (14/12/2026). Các thay đổi về tốc độ ngày 17/12 có số đo riêng ở [`speed-1712.md`](speed-1712.md). So với croc TCP, bản cuối truyền 20 MiB nhanh hơn 46–86 % khi mất gói 0,5–5 %, gửi xong tệp 64 KiB nhanh hơn 68–73 %, và thiết lập phiên nhanh hơn 55–63 %. Đổi lại, khi đi chung đường với 4 luồng TCP khác, nó chiếm 76–85 % băng thông (croc TCP: 38–39 %). Các mục dưới giữ nguyên số của bản đầu.
 
 croc-quic thay mọi kết nối TCP của croc v11.7.2 bằng QUIC v1 (quic-go v0.66.0). Mỗi client mở đúng một kết nối QUIC tới relay cho cả phiên, chở một stream điều khiển và N stream dữ liệu. Relay chỉ cần một cổng UDP thay vì 5 cổng TCP. PAKE, mã hóa đầu-cuối và kiểm hash của croc giữ nguyên.
 
@@ -338,7 +338,7 @@ Mỗi quyết định dưới đây dựa trên số đo trước và sau trong 
 
 - **Thanh tiến trình:** bỏ fsync sau mỗi lần vẽ khi stderr là tệp (thư viện `schollz/progressbar` v3.19.1). Lỗi này làm cả hai bản croc đứng hình khi chạy dưới systemd hoặc trong CI.
 - **Stateless reset:** bật `StatelessResetKey` với khóa giữ nguyên qua các lần relay khởi động lại, để client biết relay đã chết ngay thay vì chờ idle timeout 30 s (`docs/rfc-compliance.md`, dòng 20).
-- **Mất gói:** đã làm ngày 17/12 bằng cách giả lập 4 luồng Reno trong một kết nối và không giảm tốc vì mất gói ngẫu nhiên (`speed-1712.md`). Việc còn lại là đo việc chia băng thông trên mạng thật. BBR đã thử và không nhanh hơn cách này.
+- **Mất gói:** đã làm ngày 17/12 bằng cách giả lập 4 luồng Reno trong một kết nối và không giảm tốc vì mất gói ngẫu nhiên (`speed-1712.md`). Việc còn lại là chia băng thông công bằng hơn: bản cuối chiếm 76–85 % khi tranh với 4 luồng TCP. BBR đã thử và không nhanh hơn cách này.
 - **Giảm CPU của relay:** relay chiếm 43% CPU của croc-quic bản đầu. UDP GRO và lô GSO lớn hơn đã giảm một phần (`speed-1712.md`, OPT7). Phần còn lại là giải mã rồi mã hóa lại mọi gói, không bỏ được khi relay kết thúc hai kết nối QUIC.
 - **Nhiều tệp nhỏ (D6):** đã làm ngày 17/12 bằng cách gửi liền mạch nhiều tệp (`speed-1712.md`, thay đổi 6).
 - **ACK thưa hơn:** dùng ACK_FREQUENCY khi quic-go hỗ trợ, để giảm chi phí CPU ở phía nhận.

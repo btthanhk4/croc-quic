@@ -1,0 +1,11 @@
+{
+  "pass": true,
+  "summary": "sender rc=1 after 5.0 s; message names UDP and QUIC: True; TCP packets from the sender: 0 (SYN 0)",
+  "seconds": 5.03,
+  "message_tail": [
+    "                                 ",
+    "Sending '20MiB.bin' (20.0 MB)",
+    "relay connection failed: could not connect to 10.10.1.2:9009: 10.10.1.2:9009: comm.NewConnection failed: no QUIC response from relay 10.10.1.2:9009 over UDP before the deadline (croc-quic does not fall back to TCP): context deadline exceeded"
+  ],
+  "checked": "2026-12-17T15:55:06+00:00"
+}

@@ -1,0 +1,4 @@
+2026-12-17 16:04Z, client built from 524d0213, relay 63df6a9c in Sydney, RTT about 190 ms; streamer and viewers on one laptop in Vietnam
+run 1: joined 606 583 590 647 670 841 882 603 ms; first picture 650 631 633 721 750 876 920 680 ms
+run 2: joined 619 619 582 641 616 593 581 841 ms; first picture 654 665 624 682 720 694 649 913 ms
+median of 16: joined 618 ms, first picture 681 ms

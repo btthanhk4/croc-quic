@@ -1,0 +1,4 @@
+cq-snd va-snd: qdisc netem 8081: root refcnt 3 limit 25000 delay 5ms seed 13490303111619106134  Sent 38390837 bytes 68457 pkt (dropped 0, overlimits 0 requeues 0)   backlog 0b 0p requeues 0 
+cq-rly va-rly: qdisc netem 8082: root refcnt 3 limit 25000 delay 5ms seed 1877716943894027468  Sent 86420449 bytes 102567 pkt (dropped 0, overlimits 0 requeues 0)   backlog 0b 0p requeues 0 
+cq-rly vb-rly: qdisc netem 8083: root refcnt 3 limit 10 delay 5ms loss 5% rate 200Kbit seed 17165596888227736678  Sent 6126631 bytes 15014 pkt (dropped 446, overlimits 0 requeues 0)   backlog 0b 0p requeues 0 
+cq-rcv vb-rcv: qdisc netem 8084: root refcnt 3 limit 25000 delay 5ms seed 11433583534468309526  Sent 673364 bytes 8659 pkt (dropped 0, overlimits 0 requeues 0)   backlog 0b 0p requeues 0 
