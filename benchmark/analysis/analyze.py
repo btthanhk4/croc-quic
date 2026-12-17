@@ -122,6 +122,7 @@ COMPARISONS = {
     "OPT6": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
     "OPT7": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
     "OPT8": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT10": {"systems": [("quic-prev", "quic")]},
 }
 DEFAULT_COMPARISONS = {"systems": [("baseline", "quic")]}
 
