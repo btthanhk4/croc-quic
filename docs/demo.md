@@ -42,6 +42,12 @@ Demo khoảng 8 phút, đặt sau slide "6. Demo". Thầy sẽ thấy sáu đi�
   - **C**: Wireshark;
   - **D**: SSH vào máy EC2.
 - Ở A và B: `cd` vào thư mục demo, rồi chạy `. .\demo-env.ps1`. Script in ra `CROC_PASS set (24 chars)`.
+- Ở B: tạo sẵn thư mục nhận, vì `--out` báo lỗi `chdir nhan: The system cannot find the file specified` nếu thư mục chưa có:
+
+  ```powershell
+  New-Item -ItemType Directory -Force nhan | Out-Null
+  ```
+
 - Thử UDP từ mạng của phòng: gửi `demo-20MiB.bin` một lần. Nếu lỗi `no QUIC response from relay … over UDP`, mạng chặn UDP: chuyển sang hotspot điện thoại (mục 4).
 - Tắt ứng dụng chiếm mạng (OneDrive, cập nhật Windows) để tốc độ ổn định.
 

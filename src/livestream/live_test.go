@@ -544,3 +544,49 @@ func TestLiveRoomLimits(t *testing.T) {
 		t.Fatalf("third viewer of a room of two: %v", err)
 	}
 }
+
+// TestLiveSetLayer switches a viewer to 360p and back to 720p, as the Player's
+// layer menu does.
+func TestLiveSetLayer(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.run(ctx, 4000)
+	w := mustJoin(t, relay, s.host.Code(), 0)
+	lastTrack := func() uint8 {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if len(w.frames) == 0 {
+			return 0
+		}
+		return w.frames[len(w.frames)-1].Track
+	}
+	waitTrack := func(want uint8) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if lastTrack() == want {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("still on track %d, want %d", lastTrack(), want)
+	}
+	waitTrack(TrackHigh)
+	if err := w.SetLayer(TrackLow); err != nil {
+		t.Fatal(err)
+	}
+	waitTrack(TrackLow)
+	if err := w.SetLayer(TrackHigh); err != nil {
+		t.Fatal(err)
+	}
+	waitTrack(TrackHigh)
+	if err := w.SetLayer(0); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if lastTrack() != TrackHigh {
+		t.Fatalf("automatic layer is %d on a fast link", lastTrack())
+	}
+}
