@@ -107,7 +107,7 @@ func TestPipelineRenameAfterReconnect(t *testing.T) {
 	existing := map[string][]byte{"set/z-empty": []byte("my own notes"), "set/zlink": []byte("my own file")}
 	result := runPipelineCase(t, pipelineCase{
 		files: files, existing: existing, links: map[string]string{"set/zlink": "a0.bin"},
-		sender:   Options{NoCompress: true, ThrottleUpload: "8M"},
+		sender:   Options{NoCompress: true, ThrottleUpload: "4M"},
 		receiver: Options{Rename: true},
 		tweak: func(s, r *Client) {
 			// The first list comes without hashes, the second one with them.

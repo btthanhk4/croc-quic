@@ -2254,6 +2254,13 @@ controlLoop:
 			break
 		}
 	}
+	if c.Key != nil && isTransferDisconnectError(err) && c.ctxErr() == nil {
+		// Whatever failed, a write for example, may have failed because the peer
+		// has given up, and then it has said why.
+		if data := attempt.reader.lastWords(c.Key, reasonGrace); data != nil {
+			_, err = c.processMessage(data, attempt)
+		}
+	}
 	state := c.lifecycleSnapshot()
 	if err := c.ctxErr(); err != nil && state.Successful {
 		c.updateLifecycle(func(state *transferLifecycle) { state.Successful = false })
@@ -2839,8 +2846,8 @@ func (c *Client) startRelayDataChannels(attempt *transferAttemptState) {
 	}()
 }
 
-// reasonGrace is how long a data stream that has ended waits for the control
-// stream to say why.
+// reasonGrace is how long a stream that has ended waits for the control stream
+// to say why.
 const reasonGrace = time.Second
 
 // reportUnlessFinished is report for work that may outlive the attempt: a

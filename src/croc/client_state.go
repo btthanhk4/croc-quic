@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
+	"github.com/schollz/croc/v11/src/message"
 	"github.com/schollz/progressbar/v3"
 )
 
@@ -239,6 +240,38 @@ func (r *controlReader) receive(deadline time.Time) ([]byte, error) {
 		return frame.data, frame.err
 	case <-timer.C:
 		return nil, context.DeadlineExceeded
+	}
+}
+
+// lastWords waits for a TypeError message among the frames that are still to be
+// read, until the stream has ended or the time is up. It returns nil if there
+// is none.
+func (r *controlReader) lastWords(key []byte, wait time.Duration) []byte {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		if !r.pending {
+			select {
+			case r.requests <- struct{}{}:
+				r.pending = true
+			case <-r.done:
+				return nil
+			case <-timer.C:
+				return nil
+			}
+		}
+		select {
+		case frame := <-r.frames:
+			r.pending = false
+			if frame.err != nil {
+				return nil
+			}
+			if m, err := message.Decode(key, frame.data); err == nil && m.Type == message.TypeError {
+				return frame.data
+			}
+		case <-timer.C:
+			return nil
+		}
 	}
 }
 
