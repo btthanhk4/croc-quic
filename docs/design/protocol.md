@@ -10,6 +10,7 @@ Quy ước nhãn như các tài liệu kiến trúc: **Code cho thấy** là đi
 - Mỗi kết nối TCP mà croc v11 từng mở (control và data channel `j`) trở thành một stream hai chiều do client mở trên kết nối đó. Khung tin của croc (`croc` + độ dài 4 byte + payload) giữ nguyên trên stream (D2; **lệch** D3, xem mục 8).
 - Relay chạy nguyên vòng phục vụ và bắt tay của croc trên từng stream. Nó ghép stream của hai peer theo tên room (`<room>` cho control, `<room>-<j>` cho data `j`), không bao giờ theo stream ID, rồi chép byte hai chiều với bộ đệm 64 KiB. Relay không giải mã lớp mã hóa đầu-cuối (D4).
 - Bảy mã lỗi ứng dụng 0–6 đi trong RESET_STREAM, STOP_SENDING và CONNECTION_CLOSE. Relay chuyển mã của stream này sang stream đã ghép với nó, nên peer bên kia biết lý do ngay (D7).
+- Giữa hai bản croc-quic từ 17/12, phần truyền tệp chạy theo đường ống `croc-quic-pipeline-1`: data stream mở ngay trong lúc PAKE, đơn vị dữ liệu đầu tiên đi liền sau danh sách tệp, và receiver xin trước các đơn vị tiếp theo. Gặp bản cũ hơn thì dùng giao thức tuần tự của croc (mục 4.2).
 - Số data stream (`--streams`, mặc định 4, từ 1 tới 32) và kích thước chunk (`--chunk-size`, mặc định 32 KiB như croc) do sender quyết định. Sender công bố hai giá trị này trong danh sách feature của PAKE; receiver làm theo (D6, D9).
 
 ## 1. Kết nối QUIC (D1)
@@ -54,6 +55,13 @@ So với croc v11 (5 listener TCP, cổng 9009–9013), relay chỉ cần mở m
 
 **Code cho thấy:** `Dialer` giữ một kết nối cho mỗi cặp (địa chỉ relay, tên máy chủ TLS). Mọi `DialStream` của một lượt truyền mở stream trên kết nối đó, nên một lượt truyền chỉ tốn một lần bắt tay QUIC (`src/quictransport/dialer.go:31-50`, `:118-201`). Hai lời gọi đồng thời chờ chung một lần dial. Kết nối đã chết được quên đi và dial lại một lần.
 
+**Gọi relay sẵn.** `ConnectAhead` (`src/croc/relay_ahead.go`) bắt đầu bắt tay QUIC trong lúc người dùng còn gõ mã, hoặc trong lúc sender còn liệt kê tệp. Client của lượt truyền sau đó dùng lại đúng `Dialer` và kết nối ấy, nên mỗi client vẫn chỉ có một kết nối (AC-3).
+
+- Chỉ phần bắt tay QUIC và TLS chạy trước. Mật khẩu relay, tên room và khung PAKE chỉ đi khi đã có mã.
+- Kết nối sẵn được dùng lại khi relay, tên máy chủ và mọi tùy chọn tin cậy giống hệt lượt truyền thật. Nếu liên kết nhận đổi sang relay khác, kết nối cũ bị đóng và client gọi relay mới.
+- Không gọi sẵn khi có nhiều relay ứng viên, có địa chỉ IPv6 riêng, hoặc ở chế độ thí nghiệm N kết nối.
+- Hệ quả: relay thấy IP của client và một kết nối rảnh trước khi người dùng nhập mã. Bỏ ngang câu hỏi mã thì kết nối được đóng.
+
 Đóng kết nối (`src/quictransport/dialer.go:336-390`):
 
 - Thành công (mã 0): đóng mọi stream bằng FIN, chờ relay kết thúc chúng (tối đa 3 s, `closeDrainTimeout`), rồi gửi CONNECTION_CLOSE mã 0 với lý do "transfer finished". Bước chờ này bảo đảm tin nhắn cuối của croc tới relay trước CONNECTION_CLOSE.
@@ -88,7 +96,12 @@ Ngữ nghĩa đóng stream (`src/quictransport/stream.go:108-182`):
 
 1. `ping` → trả `pong`. Đây là phép đo độ trễ relay của croc.
 2. Yêu cầu fast admission (`croc-fast-admission-v1:` + token + room) → kiểm token rồi nhận room ngay, không PAKE (mục 3.2).
-3. Ngược lại là bắt tay relay đầy đủ của croc: PAKE `siec` với khóa yếu → salt → mật khẩu relay mã hóa AES-GCM → relay trả banner và địa chỉ IP công khai của client (kèm token capability nếu có) → client gửi tên room đã mã hóa.
+3. Yêu cầu vào trực tiếp (`croc-quic-direct/1` + JSON gồm mật khẩu relay và room) → kiểm mật khẩu bằng so sánh thời gian hằng, trả banner, địa chỉ IP công khai của client và token capability, rồi nhận room (`src/tcp/direct.go`). Đây là cách client từ 17/12 dùng. Nó tốn một vòng client–relay.
+4. Ngược lại là bắt tay relay đầy đủ của croc, dành cho client cũ: PAKE `siec` với khóa yếu → salt → mật khẩu relay mã hóa AES-GCM → relay trả banner và địa chỉ IP công khai của client (kèm token capability nếu có) → client gửi tên room đã mã hóa.
+
+**Vì sao bỏ được PAKE với relay:** croc v11 cần nó vì TCP của croc không mã hóa. Ở đây mọi stream nằm trong TLS 1.3 với relay đã được kiểm chứng chỉ, nên mật khẩu relay và tên room không lộ trên đường. Relay cũ không hiểu khung đầu tiên thì đóng stream; client mở stream khác và chạy PAKE (`ErrDirectAdmissionUnsupported`). Chỉ EOF được coi là dấu hiệu relay cũ.
+
+**Khung gửi sớm.** Receiver gửi luôn hai khung dành cho peer (`handshake` và lời đề nghị PAKE) ngay sau yêu cầu vào phòng, không chờ relay trả lời (`handshakeDirect`, `earlyReceiverFrames`). Relay chỉ đọc đúng một khung trước khi ghép room, nên hai khung này nằm lại trong bộ đệm của stream và tới peer ngay khi room được ghép. Nếu relay từ chối, chúng bị bỏ cùng stream.
 
 Tên room là chuỗi hex của một digest dẫn xuất từ mã bí mật (`src/codephrase/codephrase.go:232`, `:265`), tách khỏi passphrase của PAKE giữa hai peer. Relay chỉ thấy digest này, không thấy mã (AC-7).
 
@@ -151,18 +164,52 @@ Ghép theo tên room, không theo stream ID hay thứ tự. Stream data `j` củ
 
 Data stream có capability chỉ tính vào giới hạn theo room, không tính vào giới hạn theo nguồn. Nếu không, một lượt truyền 32 stream sẽ tự chặn mình (`src/tcp/admission.go:62-65`).
 
+Capability chỉ sống 30 s, còn sender thường chờ receiver lâu hơn thế. Sau 30 s, 32 data stream của sender từng bị tính là 32 lượt vào của client mới và chạm mức 30 lượt mỗi phút. Vì vậy relay nhớ room điều khiển của từng kết nối QUIC (`controlRooms`, `src/tcp/control_rooms.go`): stream vào `<room>-<j>` trên đúng kết nối đã vào `<room>` được tính như có capability, mỗi `j` một lần. Mục nhớ này bị xóa khi kết nối đóng. Client không đưa ra token đã quá 25 s.
+
 Hai giới hạn đầu nằm ở tầng QUIC, trước mọi giới hạn của bắt tay relay. Mỗi peer giữ một kết nối QUIC cho cả lượt truyền (§1.4), nên mức 72 bằng 72 lượt truyền đồng thời sau cùng một địa chỉ NAT, ngang giới hạn bắt tay relay theo nguồn. Bộ đếm theo nguồn tính cả kết nối đang bắt tay. Địa chỉ nguồn lúc đó chưa được kiểm chứng, nên kẻ giả địa chỉ có thể chiếm chỗ của một IP khác. Chỗ đó được trả khi bắt tay hết hạn. Nếu kẻ đó mở nhiều bắt tay hơn ngưỡng Retry, relay đòi chứng minh địa chỉ, và kẻ giả địa chỉ không qua được bước này. Harness đo chạy relay với `--max-conns-per-source 0`. Lý do: chế độ N kết nối × 1 stream của E5 mở tới 33 kết nối mỗi peer, và một lượt bị ngắt vì timeout để kết nối của nó lại relay tới hết idle timeout (`benchmark/harness/bench.py:299-307`). Ngưỡng Retry giữ mặc định. Lượt nhiều bắt tay nhất là E5 với N = 32: 66 bắt tay cùng lúc, dưới ngưỡng 128, nên không lượt đo nào phải đi qua Retry.
 
 ## 4. Lớp ứng dụng croc trên stream
 
-**Code cho thấy:** phần trên stream control là giao thức croc nguyên vẹn: PAKE giữa hai peer (mã hóa đầu-cuối), thông tin tệp, yêu cầu của receiver, các chunk mã hóa AES-GCM trên data stream. croc-quic chỉ thêm hai feature vào danh sách feature mà sender gửi trong PAKE (`src/croc/tailcat_negotiation.go:216-230`):
+### 4.1. Phần chung với croc
+
+**Code cho thấy:** phần trên stream control là giao thức croc: PAKE giữa hai peer (mã hóa đầu-cuối), thông tin tệp, yêu cầu của receiver, các chunk mã hóa AES-GCM trên data stream. croc-quic thêm ba feature vào danh sách feature trao đổi trong PAKE (`src/croc/tailcat_negotiation.go`):
 
 - `croc-quic-streams=N`: số data stream, N từ 1 tới 32;
-- `croc-quic-chunk=B`: số byte dữ liệu tệp mỗi chunk, từ 4 KiB tới 16 MiB.
+- `croc-quic-chunk=B`: số byte dữ liệu tệp mỗi chunk, từ 4 KiB tới 16 MiB;
+- `croc-quic-pipeline-1`: hiểu đường ống ở mục 4.2.
+
+**PAKE ít lượt hơn.** Với `--pake auto`, lời đề nghị SPAKE2 của receiver mang kèm bước 1 của PAKE hậu lượng tử trong trường `x` (`src/croc/pq.go`, `src/pakekey/PQ.md`). Sender chọn một trong hai:
+
+- nếu hỗ trợ PQ, nó trả lời thẳng bằng bước 2; không còn lượt `pake-select` (bớt một RTT đầu-cuối);
+- nếu không, nó bỏ qua trường lạ và đi tiếp với SPAKE2.
+
+Mỗi bên chỉ hoàn tất một nhánh và hủy trạng thái của nhánh kia, nên mỗi lượt chạy vẫn chỉ cho kẻ tấn công một lần đoán mã. Cả hai lời chào đều đã che mật khẩu như trước. Relay cắt trường `x` thì phiên quay về cách cũ; relay sửa nó thì bản ghi (transcript) lệch và phiên hỏng (`TestEarlyPQFrame`, `TestAlteredEarlyPQFrameFailsTheTransfer`).
 
 Receiver ghi nhận hai giá trị này (`src/croc/pq.go:61-83`) và dùng chúng thay cho `--streams`/`--chunk-size` của chính nó (`src/croc/quic_streams.go:75-85`, `:122-134`). Giá trị ngoài khoảng bị bỏ qua (`src/croc/quic_streams.go:25-40`, `:58-73`). `--no-multiplexing` nghĩa là 1 stream.
 
 Phân phối chunk (D6): với mỗi tệp, `requestedChunkQueue` giao từng offset cho đúng một worker. Mỗi data stream có một worker lấy chunk tiếp theo từ hàng đợi chung (`src/croc/chunk_queue.go:13-31`). Stream nào nhanh thì lấy nhiều chunk hơn.
+
+### 4.2. Đường ống truyền tệp (`croc-quic-pipeline-1`)
+
+Giao thức của croc đi từng đơn vị dữ liệu một, mỗi đơn vị là một tệp lớn hoặc một gói tệp nhỏ: receiver xin, sender báo, receiver báo sẵn sàng, dữ liệu đi, hai bên xác nhận. Đường truyền rảnh hai tới ba RTT cho mỗi đơn vị, và byte đầu tiên cũng phải chờ ngần ấy sau PAKE. Khi cả hai bên công bố `croc-quic-pipeline-1`, các data stream bận liên tục từ danh sách tệp tới byte cuối (`src/croc/pipeline.go`, `pipeline_send.go`, `pipeline_receive.go`).
+
+| Bước | Ai | Nội dung |
+|---|---|---|
+| 1 | cả hai | Mở N data stream ngay khi thấy peer có feature, tức trong lúc PAKE còn chạy. Chưa gửi hay đọc gì trên đó trước khi peer chứng minh nó biết mã |
+| 2 | sender | `fileinfo`: danh sách tệp, gửi ngay khi PAKE xong. Không chờ băm: hash còn thiếu đi sau trong `file-hashes` |
+| 3 | sender | Đơn vị số 1 (tệp đầu, hoặc gói các tệp nhỏ đầu) đi liền sau danh sách, tối đa 2 MiB (`earlyCredit`) |
+| 4 | receiver | Để dữ liệu đó nằm yên trong bộ đệm QUIC tới khi người dùng đồng ý và nơi ghi đã được kiểm, rồi trả lời `go` hoặc `drop` trong `pull` đầu tiên |
+| 5 | receiver | `pull`: xin trước các đơn vị tiếp theo, tổng tối đa 32 MiB hoặc 64 đơn vị đang chờ; xin thêm khi dữ liệu tới |
+| 6 | receiver | `finished` sau khi mọi tệp đã ghi xong và đúng hash. Đây là tin nhắn cuối, không ai trả lời nó |
+
+- **Đơn vị dữ liệu:** một tệp, hoặc một gói tệp nhỏ. Tệp tới 1 MiB vào gói; mỗi gói tối đa 2 MiB và 1.024 tệp.
+- **Khung dữ liệu**, nằm trọn trong phần mã hóa AES-GCM: 4 byte (số của đơn vị dịch trái một bit, bit 0 báo có nén), 8 byte vị trí trong đơn vị, rồi dữ liệu của một chunk. Chunk của nhiều đơn vị có thể đi xen kẽ trên N stream.
+- **Chống sửa và phát lại:** receiver giữ một bitmap cho mỗi đơn vị và từ chối chunk trùng, chunk ngoài phạm vi hoặc của đơn vị chưa xin.
+- **Kiểm hash:** một gói được kiểm hash trong bộ nhớ trước khi bất kỳ tệp nào của nó được ghi. Tệp lớn được ghi khi dữ liệu tới, băm cùng lúc, và chỉ được tính là xong khi hash đúng. Bước đọc lại cả tệp để băm của croc không còn.
+- **Không fsync:** croc-quic không ép hệ điều hành ghi xuống đĩa sau mỗi tệp, như `cp` hay `curl`. Mất điện ngay sau khi nhận xong thì tệp vừa nhận có thể chưa nằm trên đĩa; croc v11 có fsync.
+- **Không dùng đường ống khi:** sender chạy `--ask`, chọn `--hash` khác xxhash, peer là bản cũ, hoặc đặt `CROC_NO_PIPELINE=1` (chỉ dùng để so sánh).
+
+### 4.3. Tiếp tục lượt truyền dở
 
 Tiếp tục lượt truyền dở (D5): giữ nguyên cơ chế của croc. Receiver tính dải chunk còn thiếu của tệp đang dở (`utils.MissingChunksFile`) và gửi cho sender trong yêu cầu; sender chỉ gửi các dải đó (`src/croc/croc.go:3105-3117`, `:2959-2964`). Dải chunk là dạng nén của bitmap trong D5. Độ tin cậy từng byte do QUIC lo; croc không gửi lại gì ở tầng ứng dụng.
 
@@ -221,7 +268,7 @@ Thứ tự này do test AC-7 chạy với `-race` phát hiện. Ở ca sai mã, 
 | Quyết định | Đặc tả | Cài đặt | Lý do / hệ quả |
 |---|---|---|---|
 | D3 | data stream một chiều do sender mở, header `version \| stream_index` rồi tới frame | stream hai chiều, mỗi data stream đi qua bắt tay relay với room `<room>-<j>`, khung tin croc giữ nguyên | Giữ nguyên giao thức relay và cách ghép theo room của croc, nên relay vẫn chỉ chép byte và mã relay gần như không đổi. `stream_index` nằm trong tên room đã mã hóa thay vì header rõ. Cái giá: mỗi data stream tốn một trao đổi admission (fast admission, không PAKE), và chiều ngược của data stream chỉ mang byte điều khiển ít ỏi của croc. |
-| D6 | hàng đợi chunk chung cho N worker; xen kẽ chunk của nhiều tệp (SHOULD) | hàng đợi chung theo từng tệp; các tệp đi lần lượt | Phần MUST đã có. Xen kẽ giữa các tệp không làm, vì giao thức yêu cầu/hoàn tất từng tệp của croc tuần tự; E8 (nhiều tệp nhỏ) đo hệ quả. |
+| D6 | hàng đợi chunk chung cho N worker; xen kẽ chunk của nhiều tệp (SHOULD) | hàng đợi chunk chung cho N worker; từ 17/12 nhiều đơn vị dữ liệu cùng nằm trên đường (mục 4.2). Với peer cũ: hàng đợi theo từng tệp, các tệp đi lần lượt | E8 đo bản tuần tự. |
 | D8 | máy trạng thái có KEYED | trạng thái ngầm (mục 7) | Hành vi và mốc đo khớp D8, nhưng không có kiểu FSM riêng để kiểm thử chuyển trạng thái. |
 | S-3 | `InsecureSkipVerify` chỉ trong test | có trong chế độ pin, kèm `VerifyConnection` bắt buộc | Mục 1.2. |
 | D9 | tham số QUIC từ BDP | đúng như vậy | `quic-params.md`. |
@@ -237,21 +284,27 @@ sequenceDiagram
     participant R as Relay (UDP 9009)
     participant C as Receiver
     C->>R: QUIC Initial … Handshake (TLS 1.3, ALPN croc-quic/1)
-    C->>R: stream 0: bắt tay relay (PAKE siec, mật khẩu, room <room>)
+    C->>R: stream 0: vào trực tiếp (mật khẩu relay, room <room>), handshake, lời đề nghị PAKE
     R-->>C: banner + capability, "ok" (chờ peer, keep-alive 0x01 mỗi giây)
     S->>R: QUIC Initial … Handshake (T0 → T1)
-    S->>R: stream 0: bắt tay relay, room <room>
-    R-->>S: "ok": hai control stream được ghép (T2 khi tin nhắn đầu của peer tới)
-    S-)C: PAKE giữa hai peer qua relay; features croc-quic-streams=N, croc-quic-chunk=B (T3)
-    par N data stream mỗi bên, j = 0 … N−1
-        S->>R: stream mới: fast admission, room <room>-<j>
-        C->>R: stream mới: fast admission, room <room>-<j>
+    S->>R: stream 0: vào trực tiếp, room <room>
+    R-->>S: "ok": hai control stream được ghép; lời đề nghị của receiver đã nằm sẵn (T2)
+    S-)C: PAKE bước 2; features croc-quic-streams=N, croc-quic-chunk=B, croc-quic-pipeline-1
+    par N data stream mỗi bên, j = 0 … N−1, trong lúc PAKE
+        S->>R: stream mới: room <room>-<j>
+        C->>R: stream mới: room <room>-<j>
     end
-    S-)C: thông tin tệp, yêu cầu (dải chunk còn thiếu)
-    S-)C: chunk AES-GCM trên N data stream (T4 … T5)
-    C->>C: kiểm hash (T6)
+    C-)S: PAKE bước 3 và thẻ xác nhận A (T3 ở sender)
+    S-)C: thẻ xác nhận B, danh sách tệp, đơn vị dữ liệu số 1 (T4)
+    C->>C: người dùng đồng ý
+    C-)S: pull: "go", các đơn vị tiếp theo
+    S-)C: chunk AES-GCM trên N data stream (… T5)
+    C->>C: hash đúng (T6)
+    C-)S: finished
     S->>R: FIN mọi stream, CONNECTION_CLOSE mã 0
     C->>R: FIN mọi stream, CONNECTION_CLOSE mã 0
 ```
+
+Sơ đồ là lượt giữa hai bản từ 17/12, receiver vào phòng trước. Bước 2 ghi rút gọn: receiver gửi yêu cầu vào phòng, `handshake` và lời đề nghị PAKE (SPAKE2 kèm bước 1 của PQ) trong một lượt. Với peer cũ, data stream mở sau PAKE, và mỗi tệp đi qua vòng yêu cầu–báo–sẵn sàng–xác nhận của croc.
 
 Theo RFC 9000 §2.1, stream hai chiều do client mở có ID 0, 4, 8… theo thứ tự mở. Control stream là stream 0; các data stream mở song song nên ID của data stream `j` không cố định. Relay không dùng ID để ghép; ID chỉ xuất hiện trong log.
