@@ -1,9 +1,11 @@
 package quictransport
 
 import (
+	"errors"
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -15,6 +17,7 @@ type rebindingNAT struct {
 	t      *testing.T
 	inside *net.UDPConn // the client sends here
 	relay  *net.UDPAddr
+	lose   atomic.Int64 // of the packets to the relay, the next ones
 
 	mu      sync.Mutex
 	client  *net.UDPAddr
@@ -63,6 +66,8 @@ func (n *rebindingNAT) rebind() *net.UDPAddr {
 	return outside.LocalAddr().(*net.UDPAddr)
 }
 
+func (n *rebindingNAT) loseNext(packets int64) { n.lose.Store(packets) }
+
 func (n *rebindingNAT) clientToRelay() {
 	buf := make([]byte, 65536)
 	for {
@@ -74,6 +79,10 @@ func (n *rebindingNAT) clientToRelay() {
 		n.client = from
 		outside := n.outside
 		n.mu.Unlock()
+		if n.lose.Load() > 0 {
+			n.lose.Add(-1)
+			continue
+		}
 		_, _ = outside.WriteToUDP(buf[:size], n.relay)
 	}
 }
@@ -138,4 +147,50 @@ func TestNATRebindingKeepsTheStream(t *testing.T) {
 	}
 	echo(t, c, "on the new path")
 	t.Logf("relay saw the client at %s, then at %s", before, relaySide.RemoteAddr())
+}
+
+// TestCancelSurvivesLostPackets: the relay learns that the user has cancelled
+// even if the packets that say so get lost, as they do at a bottleneck whose
+// queue is full. Nobody repeats a CONNECTION_CLOSE.
+func TestCancelSurvivesLostPackets(t *testing.T) {
+	cert := mustSelfSigned(t)
+	l := startListener(t, cert)
+	ended := make(chan error, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			ended <- err
+			return
+		}
+		_, err = io.Copy(c, c)
+		if code, abort := CodeFromError(err); abort {
+			c.(*StreamConn).CloseWithError(code) // as the relay does
+		}
+		ended <- err
+	}()
+	nat := newRebindingNAT(t, l.Addr().String())
+	d := newTestDialer(t, Trust{Pins: []string{pinOf(cert)}})
+	c, err := d.DialStream(testContext(t), nat.addr(), "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	echo(t, c, "before")
+	nat.loseNext(3)
+	started := time.Now()
+	d.Close(CodeUserCancel, "cancelled by user")
+	if took := time.Since(started); took > 1500*time.Millisecond {
+		t.Errorf("closing took %s", took)
+	}
+	select {
+	case err := <-ended:
+		var closed *ClosedError
+		if !errors.As(err, &closed) || closed.Code != CodeUserCancel {
+			t.Fatalf("the relay saw %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the relay was not told")
+	}
+	if lost := nat.lose.Load(); lost > 0 {
+		t.Fatalf("%d packets fewer than expected", lost)
+	}
 }

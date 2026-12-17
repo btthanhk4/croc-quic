@@ -47,8 +47,11 @@ var errContentMismatch = errors.New("the received data does not match the sender
 // partialFile is a file that a lost connection left incomplete. With it, the
 // next attempt of the same run neither reads the file nor asks about it again.
 type partialFile struct {
+	folder   string
 	name     string    // at the destination
 	modified time.Time // of the incomplete file
+	size     int64     // of it; not the final one as long as nothing is stored
+	created  bool      // there was no such file before
 	stored   bitset
 	digest   *xxhash.Digest
 	hashed   int64
@@ -81,6 +84,8 @@ type receiveUnit struct {
 	// A file that is written as it arrives.
 	file    *os.File
 	openErr error
+	created bool   // by this run
+	resize  bool   // the file that was there has another size, and is still whole
 	stored  bitset // chunks on the disk
 	digest  *xxhash.Digest
 	hashed  int64 // how much of the file, from its start, is in digest
@@ -200,6 +205,12 @@ func (p *receivePipeline) release() {
 	for _, unit := range p.takeFinished() {
 		delete(p.active, unit)
 		p.record(unit)
+		if p.c.Options.Stdout && unit.err == nil {
+			// The next attempt will not ask for it again.
+			if err := p.print(unit); err != nil {
+				log.Errorf("write to the standard output: %v", err)
+			}
+		}
 	}
 	for unit := range p.active {
 		if unit.file != nil {
@@ -226,7 +237,8 @@ func (p *receivePipeline) keepPartial(unit *receiveUnit) {
 		c.partialFiles = make(map[string]*partialFile)
 	}
 	c.partialFiles[unit.key] = &partialFile{
-		name: unit.files[0].Name, modified: info.ModTime(),
+		folder: unit.files[0].FolderRemote, name: unit.files[0].Name,
+		modified: info.ModTime(), size: info.Size(), created: unit.created,
 		stored: unit.stored, digest: unit.digest, hashed: unit.hashed,
 	}
 }
@@ -389,9 +401,7 @@ func (p *receivePipeline) print(unit *receiveUnit) error {
 	if err != nil {
 		return err
 	}
-	for i, index := range unit.indexes {
-		// croc removes the file that this names once it is done.
-		p.c.FilesToTransferCurrentNum = index
+	for i := range unit.indexes {
 		file, err := root.Open(unit.destination(i))
 		if err != nil {
 			return err
@@ -400,11 +410,38 @@ func (p *receivePipeline) print(unit *receiveUnit) error {
 		if closeErr := file.Close(); err == nil {
 			err = closeErr
 		}
+		if removeErr := root.Remove(unit.destination(i)); removeErr != nil {
+			log.Warnf("error removing %s: %v", unit.destination(i), removeErr)
+		}
 		if err != nil {
 			return err
 		}
 	}
+	if unit.key != "" {
+		if p.c.printed == nil {
+			p.c.printed = make(map[string]bool)
+		}
+		p.c.printed[unit.key] = true
+	}
 	return nil
+}
+
+// dropPartialFiles removes what a failed transfer to the standard output has
+// left on the disk. Files that were there before it stay.
+func (c *Client) dropPartialFiles() {
+	for _, partial := range c.partialFiles {
+		if !partial.created {
+			continue
+		}
+		root, err := c.receiveFilesystem()
+		if err != nil {
+			return
+		}
+		if err = root.Remove(path.Join(partial.folder, partial.name)); err != nil {
+			log.Warnf("error removing %s: %v", partial.name, err)
+		}
+	}
+	c.partialFiles = nil
 }
 
 // record notes the files of a unit that are complete at their destination.
@@ -732,17 +769,18 @@ func (p *receivePipeline) newFile(index int, decision receiveDecision, whole boo
 		file.Close()
 		return nil, nil, err
 	}
+	part := decision.partial
+	unit.created = part != nil && part.created
 	if info.Size() != unit.size {
-		if err = file.Truncate(unit.size); err != nil {
-			file.Close()
-			return nil, nil, fmt.Errorf("could not truncate %s: %w", unit.destination(0), err)
-		}
+		// It may be long until its turn comes, and until then the file that is
+		// there is of use, should the transfer end early.
+		unit.resize = true
 		return unit, nil, nil
 	}
 	if whole {
 		return unit, nil, nil
 	}
-	if part := decision.partial; part != nil {
+	if part != nil {
 		unit.stored, unit.digest, unit.hashed = part.stored, part.digest, part.hashed
 	} else if missing := utils.MissingChunksFile(file, unit.size, int(chunk)); len(missing) > 0 {
 		wanted := newBitset(chunks)
@@ -805,6 +843,9 @@ func (p *receivePipeline) decide(index int, mayAsk bool) (receiveDecision, error
 		return receiveDecision{requested: true, fresh: true}, nil
 	}
 	key := partialKey(*file)
+	if c.printed[key] {
+		return receiveDecision{}, nil
+	}
 	if partial := p.partial(key, file); partial != nil {
 		return receiveDecision{requested: true, key: key, partial: partial}, nil
 	}
@@ -826,12 +867,25 @@ func (p *receivePipeline) decide(index int, mayAsk bool) (receiveDecision, error
 		p.states[index] = state
 		return receiveDecision{pending: true}, nil
 	}
+	if c.overwriteAccepted[key] && !c.receiveChoices[index] {
+		// An earlier attempt of this run has asked.
+		if c.receiveChoices == nil {
+			c.receiveChoices = make(map[int]bool)
+		}
+		c.receiveChoices[index] = true
+	}
 	decision, err := c.decideReceiveFile(index, state, mayAsk)
 	decision.key = key
 	if decision.ask {
 		p.states[index] = state
-	} else {
-		delete(p.states, index)
+		return decision, err
+	}
+	delete(p.states, index)
+	if c.receiveChoices[index] {
+		if c.overwriteAccepted == nil {
+			c.overwriteAccepted = make(map[string]bool)
+		}
+		c.overwriteAccepted[key] = true
 	}
 	return decision, err
 }
@@ -849,7 +903,7 @@ func (p *receivePipeline) partial(key string, file *FileInfo) *partialFile {
 		return nil
 	}
 	info, err := root.Lstat(path.Join(file.FolderRemote, partial.name))
-	if err != nil || !info.Mode().IsRegular() || info.Size() != file.Size || !info.ModTime().Equal(partial.modified) ||
+	if err != nil || !info.Mode().IsRegular() || info.Size() != partial.size || !info.ModTime().Equal(partial.modified) ||
 		len(partial.stored) != len(newBitset(chunksOf(file.Size, int64(p.c.chunkSize())))) {
 		return nil
 	}
@@ -1073,10 +1127,20 @@ func (p *receivePipeline) arrived(unit *receiveUnit, position int64, n int) {
 	}
 }
 
-// openNew returns the file of the unit and creates it with the first chunk. The
-// caller holds mu.
+// openNew returns the file of the unit. With the first chunk it creates it, or
+// gives the one that is there its new size. The caller holds mu.
 func (u *receiveUnit) openNew() *os.File {
-	if u.file != nil || u.openErr != nil {
+	if u.openErr != nil {
+		return nil
+	}
+	if u.resize {
+		u.resize = false
+		if err := u.file.Truncate(u.size); err != nil {
+			u.openErr = fmt.Errorf("could not truncate %s: %w", u.destination(0), err)
+			return nil
+		}
+	}
+	if u.file != nil {
 		return u.file
 	}
 	file, err := func() (*os.File, error) {
@@ -1102,7 +1166,7 @@ func (u *receiveUnit) openNew() *os.File {
 		u.openErr = fmt.Errorf("could not create %s: %w", u.destination(0), err)
 		return nil
 	}
-	u.file = file
+	u.file, u.created = file, true
 	return file
 }
 
@@ -1252,26 +1316,30 @@ func (u *receiveUnit) placeFiles() error {
 	if err != nil {
 		return err
 	}
-	dirs := make(map[string]*os.Root)
-	defer func() {
-		for _, dir := range dirs {
-			dir.Close()
-		}
-	}()
+	// The files of a folder come one after another, so that only a few folders
+	// are open at a time.
+	dirs := make(map[string]*packDir)
+	places := make([]packPlace, len(u.files))
 	for i := range u.files {
-		name := u.files[i].FolderRemote
-		if dirs[name] != nil {
-			continue
-		}
-		if err = root.MkdirAll(name, os.ModePerm); err != nil {
-			return err
-		}
-		dir, err := root.OpenDir(name)
+		name, err := receivefs.Normalize(u.destination(i), false)
 		if err != nil {
 			return err
 		}
-		dirs[name] = dir
+		folder := path.Dir(name)
+		dir := dirs[folder]
+		if dir == nil {
+			dir = &packDir{name: folder, order: len(dirs)}
+			dirs[folder] = dir
+		}
+		dir.files++
+		places[i] = packPlace{file: i, dir: dir, name: path.Base(name)}
 	}
+	slices.SortStableFunc(places, func(a, b packPlace) int { return a.dir.order - b.dir.order })
+	defer func() {
+		for _, dir := range dirs {
+			dir.close()
+		}
+	}()
 	errs := make([]error, len(u.files))
 	var next atomic.Int64
 	var failed atomic.Bool
@@ -1279,12 +1347,14 @@ func (u *receiveUnit) placeFiles() error {
 	for range min(packWriters, len(u.files)) {
 		group.Go(func() {
 			for !failed.Load() {
-				i := int(next.Add(1) - 1)
-				if i >= len(u.files) {
+				n := int(next.Add(1) - 1)
+				if n >= len(places) {
 					return
 				}
+				place := places[n]
+				i := place.file
 				p.writers <- struct{}{}
-				errs[i] = u.placeFile(root, dirs[u.files[i].FolderRemote], i)
+				errs[i] = u.placeFile(root, place)
 				<-p.writers
 				u.placed[i] = errs[i] == nil
 				if errs[i] != nil {
@@ -1297,11 +1367,71 @@ func (u *receiveUnit) placeFiles() error {
 	return errors.Join(errs...)
 }
 
+// packPlace is where a file of a pack goes: the file's number in the pack and
+// its name in the folder, in the form in which receivefs writes names.
+type packPlace struct {
+	file int
+	dir  *packDir
+	name string
+}
+
+// packDir is a folder that files of a pack go to. It is open from its first file
+// to its last one.
+type packDir struct {
+	name  string
+	order int
+
+	mu    sync.Mutex
+	files int // still to come
+	root  *os.Root
+}
+
+func (d *packDir) open(root *receivefs.Root) (*os.Root, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.root != nil {
+		return d.root, nil
+	}
+	if err := root.MkdirAll(d.name, os.ModePerm); err != nil {
+		return nil, err
+	}
+	dir, err := root.OpenDir(d.name)
+	if err != nil {
+		return nil, err
+	}
+	d.root = dir
+	return dir, nil
+}
+
+// done tells that one more file is in place.
+func (d *packDir) done() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.files--; d.files == 0 && d.root != nil {
+		d.root.Close()
+		d.root = nil
+	}
+}
+
+func (d *packDir) close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.root != nil {
+		d.root.Close()
+		d.root = nil
+	}
+}
+
 // placeFile writes one file of a pack.
-func (u *receiveUnit) placeFile(root *receivefs.Root, dir *os.Root, i int) error {
+func (u *receiveUnit) placeFile(root *receivefs.Root, place packPlace) error {
+	i := place.file
 	info := &u.files[i]
+	dir, err := place.dir.open(root)
+	if err != nil {
+		return err
+	}
+	defer place.dir.done()
 	var file *os.File
-	var err error
 	if u.exists[i] {
 		file, err = root.OpenFile(u.destination(i), os.O_RDWR, 0o666)
 		if err == nil {
@@ -1316,7 +1446,7 @@ func (u *receiveUnit) placeFile(root *receivefs.Root, dir *os.Root, i int) error
 	}
 	created := file == nil
 	if created {
-		file, err = dir.OpenFile(info.Name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		file, err = dir.OpenFile(place.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 		if err != nil {
 			return fmt.Errorf("could not create %s: %w", u.destination(i), err)
 		}
@@ -1328,10 +1458,10 @@ func (u *receiveUnit) placeFile(root *receivefs.Root, dir *os.Root, i int) error
 	if err != nil {
 		file.Close()
 	} else {
-		err = closeWithTime(file, info.ModTime, func() error { return dir.Chtimes(info.Name, info.ModTime, info.ModTime) })
+		err = closeWithTime(file, info.ModTime, func() error { return dir.Chtimes(place.name, info.ModTime, info.ModTime) })
 	}
 	if err != nil && created {
-		_ = dir.Remove(info.Name)
+		_ = dir.Remove(place.name)
 	}
 	return err
 }

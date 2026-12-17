@@ -870,6 +870,11 @@ type fileIdentity struct {
 }
 
 func bundleFileIdentity(info FileInfo) string {
+	if info.Size <= 0 || info.Symlink != "" {
+		// The contents are part of the identity already, and whether the list
+		// has a hash of them depends on when it was sent.
+		info.Hash = nil
+	}
 	data, _ := json.Marshal(fileIdentity{path.Join(info.FolderRemote, info.Name), info.Size, info.Hash, info.Mode, info.ModTime.UTC().Format("2006-01-02T15:04:05.999999999Z"), info.TempFile, info.Symlink})
 	return string(data)
 }

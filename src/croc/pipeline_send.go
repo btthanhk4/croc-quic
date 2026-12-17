@@ -160,6 +160,10 @@ func (p *sendPipeline) pull(m message.Message) error {
 	if err := json.Unmarshal(m.Bytes, &request); err != nil {
 		return fmt.Errorf("decode pull request: %w", err)
 	}
+	tooMany := errors.New("the receiver asks for too many units at once")
+	if len(request.Units) > 4*pipelineWindowUnits {
+		return tooMany
+	}
 	var units []*sendUnit
 	for _, wanted := range request.Units {
 		unit, err := p.newUnit(wanted)
@@ -199,7 +203,7 @@ func (p *sendPipeline) pull(m message.Message) error {
 	}
 	if len(p.units)+len(units) > 4*pipelineWindowUnits {
 		p.mu.Unlock()
-		return errors.New("the receiver asks for too many units at once")
+		return tooMany
 	}
 	p.units = append(p.units, units...)
 	p.loadAhead()

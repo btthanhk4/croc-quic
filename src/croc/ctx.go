@@ -127,14 +127,17 @@ func (s *stop) Cancel() {
 	})
 }
 
-// SendError tells the peer to interrupt their loops and goroutines
-func (c *Client) SendError() {
+// SendError tells the peer to interrupt their loops and goroutines, and returns
+// whether the message has left.
+func (c *Client) SendError() bool {
 	control := c.connection(0)
-	if c.Key != nil && control != nil {
-		message.Send(control, c.Key, message.Message{
-			Type:    message.TypeError,
-			Message: "refusing files",
-		})
-		time.Sleep(time.Millisecond)
+	if c.Key == nil || control == nil {
+		return false
 	}
+	err := message.Send(control, c.Key, message.Message{
+		Type:    message.TypeError,
+		Message: "refusing files",
+	})
+	time.Sleep(time.Millisecond)
+	return err == nil
 }

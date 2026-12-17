@@ -373,7 +373,11 @@ type Client struct {
 	// FilesToTransferCurrentNum stays at zero when nothing was written.
 	filesWrittenByReceiver map[int]struct{}
 	// partialFiles are the files that an interrupted attempt left incomplete.
-	partialFiles             map[string]*partialFile
+	partialFiles map[string]*partialFile
+	// overwriteAccepted are the files that the user has agreed to overwrite, and
+	// printed those that have gone to the standard output, by partialKey.
+	overwriteAccepted        map[string]bool
+	printed                  map[string]bool
 	preparedHashAlgorithm    string
 	sourceSnapshots          []os.FileInfo
 	remainingPreparationOnce sync.Once
@@ -2073,6 +2077,9 @@ func (c *Client) Receive() (err error) {
 		}
 		return c.receiverReconnectRelayAttempt(attempt)
 	})
+	if c.Options.Stdout {
+		c.dropPartialFiles()
+	}
 	if err == nil {
 		if c.numberOfTransferredFiles+len(c.EmptyFoldersToTransfer) == 0 {
 			output, colorEnabled := termui.Output(os.Stderr)
@@ -2158,11 +2165,15 @@ func (c *Client) transfer() (err error) {
 	attempt.reader = newControlReader(attempt.control, func(err error) {
 		cancelAttempt(transferDisconnectError{err: err})
 	})
+	told := false // the peer has been sent a message that says why
 	defer func() {
 		close(attempt.reader.stop)
 		// This runs before the cleanup registered above, and the control
-		// stream must carry the reason too (D7).
-		c.setStreamCloseCode(err)
+		// stream must carry the reason too (D7). After a message it ends with
+		// FIN: aborting it could destroy the message on its way.
+		if !told {
+			c.setStreamCloseCode(err)
+		}
 		attempt.control.Close()
 		<-attempt.reader.done
 	}()
@@ -2290,8 +2301,9 @@ controlLoop:
 		if rootErr != nil {
 			return rootErr
 		}
-		if err = root.Remove(pathToFile); err != nil {
-			log.Warnf("error removing %s: %v", pathToFile, err)
+		// The pipeline removes a file as soon as it has printed it.
+		if removeErr := root.Remove(pathToFile); removeErr != nil && !(attempt.pipelined() && os.IsNotExist(removeErr)) {
+			log.Warnf("error removing %s: %v", pathToFile, removeErr)
 		}
 		fmt.Fprint(os.Stderr, "\n")
 	}
@@ -2304,7 +2316,8 @@ controlLoop:
 		err = fmt.Errorf("room (secure channel) not ready, maybe peer disconnected")
 	}
 	if err != nil && !isTransferDisconnectError(err) {
-		c.SendError()
+		// Codes other than 6 say more than the message.
+		told = c.SendError() && quicCodeForError(err) == quictransport.CodeInternal && (c.quic == nil || !c.quic.Cancelled())
 	}
 	return
 }
@@ -2826,9 +2839,24 @@ func (c *Client) startRelayDataChannels(attempt *transferAttemptState) {
 	}()
 }
 
+// reasonGrace is how long a data stream that has ended waits for the control
+// stream to say why.
+const reasonGrace = time.Second
+
 // reportUnlessFinished is report for work that may outlive the attempt: a
 // failure that the end of the attempt causes is not an error of the transfer.
 func (a *transferAttemptState) reportUnlessFinished(err error) {
+	if isTransferDisconnectError(err) && a.ctx != nil {
+		// A peer that gives up sends the reason and then closes its streams, and
+		// the reason is on another stream than this one. A lost connection ends
+		// the control stream, and with it the attempt, at the same moment.
+		timer := time.NewTimer(reasonGrace)
+		select {
+		case <-a.ctx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
 	a.dataMu.Lock()
 	defer a.dataMu.Unlock()
 	if !a.dataClosed {
@@ -3692,7 +3720,7 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
 			}
 			if c.ctxErr() == nil {
 				if c.activeTransferStarted() {
-					attempt.report(transferDisconnectError{err: err})
+					attempt.reportUnlessFinished(transferDisconnectError{err: err})
 				} else if c.selectedDataTransport.Load() == selectedTransportTailcat {
 					attempt.report(c.tailcatError("data connection", err, ""))
 				}
@@ -3846,7 +3874,7 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
 			})
 			if err != nil {
 				if c.ctxErr() == nil {
-					attempt.report(transferDisconnectError{err: err})
+					attempt.reportUnlessFinished(transferDisconnectError{err: err})
 				}
 				return
 			}
@@ -3942,7 +3970,7 @@ func (c *Client) sendData(i int, dataConn *comm.Comm, fread *os.File, queue *req
 			benchtiming.Mark("first-data-send")
 			if err = dataConn.Send(dataToSend); err != nil {
 				if c.ctxErr() == nil {
-					attempt.report(transferDisconnectError{err: err})
+					attempt.reportUnlessFinished(transferDisconnectError{err: err})
 				}
 				return
 			}
