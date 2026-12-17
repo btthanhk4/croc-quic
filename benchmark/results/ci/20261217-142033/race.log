@@ -1,0 +1,29 @@
+ok  	github.com/schollz/croc/v11	2.226s
+?   	github.com/schollz/croc/v11/benchmark/livebench	[no test files]
+ok  	github.com/schollz/croc/v11/internal/cli	1.031s
+?   	github.com/schollz/croc/v11/security/pqpake/go-peer	[no test files]
+ok  	github.com/schollz/croc/v11/src/benchtiming	1.022s
+ok  	github.com/schollz/croc/v11/src/bundle	1.043s
+ok  	github.com/schollz/croc/v11/src/cli	1.289s
+ok  	github.com/schollz/croc/v11/src/codephrase	1.634s
+ok  	github.com/schollz/croc/v11/src/comm	1.526s
+ok  	github.com/schollz/croc/v11/src/compress	1.309s
+ok  	github.com/schollz/croc/v11/src/croc	197.240s
+ok  	github.com/schollz/croc/v11/src/crypt	1.644s
+ok  	github.com/schollz/croc/v11/src/install	1.053s
+ok  	github.com/schollz/croc/v11/src/livestream	35.475s
+ok  	github.com/schollz/croc/v11/src/livestream/webui	2.604s
+ok  	github.com/schollz/croc/v11/src/logger	1.025s
+ok  	github.com/schollz/croc/v11/src/message	1.089s
+ok  	github.com/schollz/croc/v11/src/mnemonicode	1.018s
+ok  	github.com/schollz/croc/v11/src/models	1.658s
+ok  	github.com/schollz/croc/v11/src/pakekey	3.199s
+ok  	github.com/schollz/croc/v11/src/quictransport	7.975s
+ok  	github.com/schollz/croc/v11/src/receivefs	1.440s
+ok  	github.com/schollz/croc/v11/src/redact	1.038s
+ok  	github.com/schollz/croc/v11/src/sas	1.084s
+ok  	github.com/schollz/croc/v11/src/tailcattransport	1.035s
+ok  	github.com/schollz/croc/v11/src/tcp	15.456s
+ok  	github.com/schollz/croc/v11/src/termui	1.062s
+ok  	github.com/schollz/croc/v11/src/utils	10.064s
+?   	github.com/schollz/croc/v11/src/version	[no test files]

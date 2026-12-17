@@ -75,8 +75,8 @@ def start_relay(qlog_dir, log_path):
              "--tls-key", os.path.join(WORK, "certs", "relay.key"),
              "--source-join-limit", bench.JOIN_LIMIT, "--room-join-limit", bench.JOIN_LIMIT]
     log = open(log_path, "ab")
-    proc = subprocess.Popen(lab.node_command("rly", argv, user=USER), cwd=WORK, stdin=subprocess.DEVNULL,
-                            stdout=log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(lab.node_command("rly", argv, user=USER, env={"QUIC_GO_DISABLE_GSO": "true"}), cwd=WORK,
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     log.close()
     STARTED.add(proc)
     time.sleep(1.0)
@@ -143,8 +143,8 @@ def run_one(name, workload, chunk, streams, traced, rate_mbit, work_dir, out_dir
                            cwd=ram_dir, stdin=subprocess.DEVNULL, stdout=logs["snd"], stderr=subprocess.STDOUT)
     STARTED.add(snd)
     deadline = time.monotonic() + timeout
-    snd_rc, snd_ru = bench.wait4_timeout(snd, deadline)
-    rcv_rc, rcv_ru = bench.wait4_timeout(rcv, max(deadline, time.monotonic() + 10))
+    exits = bench.wait_exits({"snd": snd, "rcv": rcv}, deadline, 10)
+    (snd_rc, snd_ru, _), (rcv_rc, rcv_ru, _) = exits["snd"], exits["rcv"]
     for proc in (snd, rcv):
         if proc.returncode is None:
             proc.kill()

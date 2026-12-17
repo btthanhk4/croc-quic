@@ -80,6 +80,25 @@ func TestPreferredPublicIP(t *testing.T) {
 	}
 }
 
+// TestAdvertisedExternalIPUsesTheRelaysView: listing the network interfaces
+// takes tens of milliseconds on Windows, so it is left out when the relay has
+// seen a public address already.
+func TestAdvertisedExternalIPUsesTheRelaysView(t *testing.T) {
+	public := &Client{ExternalIP: "71.212.143.50:43760"}
+	if got := public.advertisedExternalIP(); got != "71.212.143.50" {
+		t.Fatalf("advertised %q; want the address that the relay has seen", got)
+	}
+	public.localIPsOnce.Do(func() { public.localIPs = []string{"not listed before"} })
+	if len(public.localIPs) != 1 || public.localIPs[0] != "not listed before" {
+		t.Fatal("the network interfaces were listed for a public address")
+	}
+	private := &Client{ExternalIP: "10.0.0.2:43760"}
+	private.localIPsOnce.Do(func() { private.localIPs = []string{"198.51.100.23"} })
+	if got := private.advertisedExternalIP(); got != "198.51.100.23" {
+		t.Fatalf("advertised %q; want the public address of an interface", got)
+	}
+}
+
 func TestFormatNoTransferSummary(t *testing.T) {
 	files := []FileInfo{{FolderRemote: ".", Name: "test"}}
 	if got := formatNoTransferSummary(files, 1, false); got != "\rAlready up to date: 'test'\n" {

@@ -1,6 +1,7 @@
 package livestream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,20 +26,30 @@ type RelayConfig struct {
 type connection struct {
 	*client
 	dialer *quictransport.Dialer
+	early  bool // the first message has gone out with the admission request
 
 	audioOnce sync.Once
 	audio     chan []byte
 }
 
 // dialRoom connects to the relay, passes its handshake and enters a live
-// room with the given role prefix.
-func dialRoom(ctx context.Context, cfg RelayConfig, room string) (*connection, error) {
+// room with the given role prefix. first, when set, is the client's first
+// control message: it travels with the admission request, so that it does not
+// wait a round trip for the relay's answer. connection.early is false when the
+// relay runs the older PAKE handshake; the caller then goes on without it.
+func dialRoom(ctx context.Context, cfg RelayConfig, room string, first []byte, timeout time.Duration) (*connection, error) {
+	var data bytes.Buffer
+	if len(first) > 0 {
+		if err := writeFrame(&data, first); err != nil {
+			return nil, err
+		}
+	}
 	dialer, err := quictransport.NewDialer(cfg.Trust, quictransport.DialerOptions{EnableLive: true, QlogDir: cfg.QlogDir})
 	if err != nil {
 		return nil, err
 	}
-	comm, _, _, _, err := tcp.ConnectToTCPServerControlContext(
-		quictransport.WithDialer(ctx, dialer), cfg.Address, cfg.Password, room, 15*time.Second)
+	comm, early, err := tcp.ConnectToTCPServerEarlyData(
+		quictransport.WithDialer(ctx, dialer), cfg.Address, cfg.Password, room, data.Bytes(), timeout)
 	if err != nil {
 		dialer.Close(quictransport.CodeUserCancel, "live dial failed")
 		var closed *quictransport.ClosedError
@@ -54,7 +65,7 @@ func dialRoom(ctx context.Context, cfg RelayConfig, room string) (*connection, e
 		return nil, errors.New("live streaming needs a QUIC relay")
 	}
 	_ = stream.SetDeadline(time.Time{})
-	return &connection{client: newClient(ctx, stream), dialer: dialer}, nil
+	return &connection{client: newClient(ctx, stream), dialer: dialer, early: early}, nil
 }
 
 // close ends the connection and returns why it ended.

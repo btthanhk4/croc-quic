@@ -21,6 +21,9 @@ What it does, following spec sections 6-7:
 
 Each run starts the receiver first and the sender once the receiver is
 waiting in its room, so the sender's T0..T3 contain no waiting for a human.
+A point with "first": "snd" is the other way round, as in real use: the
+sender waits in its room and the receiver comes SETTLE_S later, so T0..T3 and
+the process start are the receiver's.
 Milestones come from both binaries' benchtiming package (CROC_BENCH_TIMING):
     T0 dial-start (sender)          T1 transport-connected (sender)
     T2 peer-first-message (sender)  T3 peer-pake-complete (sender)
@@ -105,19 +108,23 @@ import argparse
 import atexit
 import csv
 import datetime
+import functools
 import glob
 import gzip
 import hashlib
+import io
 import json
 import math
 import os
 import random
 import re
+import select
 import shutil
 import signal
 import string
 import subprocess
 import sys
+import tarfile
 import time
 
 import lab
@@ -136,11 +143,30 @@ RUN_TMP = os.environ.get("BENCH_RUN_TMP", "/dev/shm/croc-bench-run")
 BIN = {
     "baseline": os.environ.get("BENCH_BASELINE_BIN", f"/home/{USER}/bench/bin/croc-baseline"),
     "quic": os.environ.get("BENCH_QUIC_BIN", f"/home/{USER}/bench/bin/croc-quic"),
+    # An earlier croc-quic build, to measure a change against its predecessor
+    # in the same batch. The batch records its SHA-256 (binary_info).
+    "quic-prev": os.environ.get("BENCH_QUIC_PREV_BIN", f"/home/{USER}/bench/bin/croc-quic-prev"),
+    # The croc-quic of E1 to E8, before any of the speed changes.
+    "quic-first": os.environ.get("BENCH_QUIC_FIRST_BIN", f"/home/{USER}/bench/bin/croc-quic-first"),
 }
+# UDP port of each croc-quic system's relay: every system talks to a relay of
+# its own build.
+QUIC_PORT = {"quic": 9009, "quic-reno": 9011, "quic-prev": 9013, "quic-first": 9017}
+GSO_PORT_OFFSET = 500
 RELAY_PASS = "bench-relay-pass"
+# System "quic-reno" is the croc-quic binary with both speed changes of
+# 17/12/2026 switched off: plain Reno congestion control (one window for all
+# streams) and the PAKE handshake with the relay. It reproduces croc-quic
+# before those changes, so both can be measured in the same batch.
+RENO_ENV = {"CROC_CONGESTION_FLOWS": "1", "CROC_LEGACY_RELAY_HANDSHAKE": "1"}
 # Sender and receiver of the run in progress, killed if the harness stops.
 ACTIVE = set()
 JOIN_LIMIT = "1000000"  # same admission limits on both relays: never the bottleneck
+# With "first": "snd" nothing marks that the sender has entered its room (its
+# relay-control-ready comes once the receiver is there). croc v11 needs four
+# client-relay round trips from the connected transport to the room, so after
+# that mark the harness waits this long plus four end-to-end round trips.
+SETTLE_S = 0.5
 MiB = 1024 * 1024
 # A run whose clock moved more than this away from the host clock was
 # paused or stepped (module docstring, "Host events"). Held, the offset
@@ -205,11 +231,63 @@ def keystream_file(path, size, label):
     os.replace(tmp, path)
 
 
+def compressible(workload):
+    """Text workloads are sent as a user would, without --no-compress."""
+    return str(workload) == "gosrc" or str(workload).startswith("jsonl:")
+
+
+@functools.lru_cache(maxsize=1)
+def gosrc_tar():
+    """The Go files of the installed Go distribution in one tar archive, the
+    same bytes on every host with that Go version."""
+    root = os.path.join(os.environ.get("GOROOT", "/usr/local/go"), "src")
+    paths = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files if f.endswith(".go"))
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for rel in paths:
+            with open(os.path.join(root, rel), "rb") as f:
+                data = f.read()
+            info = tarfile.TarInfo("src/" + rel)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def json_lines(size, seed):
+    """A web server's log: one JSON object per line."""
+    rng = random.Random(f"{seed}:jsonl")
+    agents = [f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/{v}.0.{rng.randrange(10000)}.{rng.randrange(200)} Safari/537.36" for v in range(118, 146)]
+    paths = ["/api/items", "/api/cart", "/api/search", "/login", "/static/app.js", "/static/site.css", "/img/banner"]
+    out, total, t = [], 0, 1_765_000_000_000
+    while total < size:
+        t += rng.randrange(40)
+        line = json.dumps({"ts": t, "ip": ".".join(str(rng.randrange(256)) for _ in range(4)), "method": rng.choice(["GET", "GET", "GET", "POST"]),
+                           "path": f"{rng.choice(paths)}/{rng.randrange(100000)}", "status": rng.choice([200] * 12 + [304, 404, 500]),
+                           "bytes": rng.randrange(200, 90000), "ms": round(rng.expovariate(1 / 35), 2), "session": f"{rng.getrandbits(64):016x}",
+                           "agent": rng.choice(agents)}) + "\n"
+        out.append(line)
+        total += len(line)
+    return "".join(out).encode()[:size]
+
+
+def text_file(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "wb") as out:
+        out.write(data)
+        evict(out, sync=True)
+    os.replace(path + ".tmp", path)
+
+
 def workload_files(workload, seed):
     """[(relative path, size)] of a workload. A workload is a single size
-    ("100MiB"), "N x SIZE", "mixed:N:MIN:MAX" (log-uniform sizes) or
-    "tree:DEPTH:FANOUT:FILES:SIZE" (a directory tree)."""
+    ("100MiB"), "N x SIZE", "mixed:N:MIN:MAX" (log-uniform sizes),
+    "tree:DEPTH:FANOUT:FILES:SIZE" (a directory tree), all of random bytes, or
+    text in one file: "gosrc" (gosrc_tar) or "jsonl:SIZE" (json_lines)."""
     w = str(workload)
+    if w == "gosrc":
+        return [("data.bin", len(gosrc_tar()))]
+    if w.startswith("jsonl:"):
+        return [("data.bin", parse_size(w.split(":")[1]))]
     if w.startswith("mixed:"):
         _, n, lo, hi = w.split(":")
         rng = random.Random(f"{seed}:{w}")
@@ -251,7 +329,10 @@ def ensure_dataset(workload, seed):
         manifest = {}
         for rel, size in files:
             path = os.path.join(base, rel) if len(files) > 1 else base + ".bin"
-            keystream_file(path, size, f"{seed}:{workload}:{rel}")
+            if compressible(workload):
+                text_file(path, gosrc_tar() if workload == "gosrc" else json_lines(size, seed))
+            else:
+                keystream_file(path, size, f"{seed}:{workload}:{rel}")
             digest = file_digest(path) if size <= 2 * 1024 * MiB else None
             manifest[rel] = {"size": size, "sha256": digest}
         with open(manifest_path, "w") as f:
@@ -340,15 +421,23 @@ class Relays:
         self.logdir = logdir
         self.procs = {}
 
-    def relay_for(self, system, parallel):
+    def relay_for(self, system, parallel, gso=False):
+        env = {}
         if system.startswith("quic"):
-            key = ("quic", 0)
-            port = 9009
+            name = system if system in QUIC_PORT else "quic"
+            # The relay follows the point's GSO setting like the two clients
+            # (lab.set_offload says why), so a point with GSO has its own.
+            key = (name, "gso" if gso else "nogso")
+            port = QUIC_PORT[name] + (GSO_PORT_OFFSET if gso else 0)
+            if name == "quic-reno":
+                env.update(RENO_ENV)
+            if not gso:
+                env["QUIC_GO_DISABLE_GSO"] = "true"
             # No cap on QUIC connections per source either (S-8; croc v11 has
             # none): E5 opens 1 + 32 connections per peer, and a run killed at
             # its timeout leaves its connections at the relay until the idle
             # timeout, so the default cap could refuse the next run.
-            argv = [BIN["quic"], "--pass", RELAY_PASS, "relay", "--port", str(port),
+            argv = [BIN.get(name, BIN["quic"]), "--pass", RELAY_PASS, "relay", "--port", str(port),
                     "--tls-cert", os.path.join(WORK, "certs", "relay.pem"),
                     "--tls-key", os.path.join(WORK, "certs", "relay.key"),
                     "--source-join-limit", JOIN_LIMIT, "--room-join-limit", JOIN_LIMIT,
@@ -364,7 +453,7 @@ class Relays:
         proc = self.procs.get(key)
         if proc is None or proc.poll() is not None:
             log = open(os.path.join(self.logdir, f"relay-{key[0]}-{key[1]}.log"), "ab")
-            proc = subprocess.Popen(lab.node_command("rly", argv, user=USER), cwd=WORK, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(lab.node_command("rly", argv, user=USER, env=env), cwd=WORK, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=subprocess.STDOUT)
             self.procs[key] = proc
             time.sleep(1.0)
@@ -384,17 +473,36 @@ class Relays:
         self.procs = {}
 
 
-def wait4_timeout(proc, deadline):
-    """Wait for proc until deadline; return (returncode, rusage) or (None,
-    None) on timeout."""
-    while True:
-        pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
-        if pid == proc.pid:
-            proc.returncode = os.waitstatus_to_exitcode(status)
-            return proc.returncode, usage
-        if time.monotonic() > deadline:
-            return None, None
-        time.sleep(0.01)
+def wait_exits(procs, deadline, grace):
+    """Wait for every process of {name: Popen} and return {name: (returncode,
+    rusage, exit time on raw_now's clock)}; (None, None, None) for one still
+    running at the deadline. The wait sleeps in poll(2) on pidfds, so the exit
+    times are exact and no CPU is spent meanwhile. A process that is alone at
+    the deadline gets grace more seconds, counted from its peer's exit."""
+    out = {name: (None, None, None) for name in procs}
+    fds = {os.pidfd_open(proc.pid): name for name, proc in procs.items()}
+    poller = select.poll()
+    for fd in fds:
+        poller.register(fd, select.POLLIN)
+    try:
+        while fds:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            for fd, _ in poller.poll(left * 1000 + 1):
+                at = raw_now()
+                name = fds.pop(fd)
+                poller.unregister(fd)
+                os.close(fd)
+                proc = procs[name]
+                _, status, usage = os.wait4(proc.pid, 0)
+                proc.returncode = os.waitstatus_to_exitcode(status)
+                out[name] = (proc.returncode, usage, at)
+                deadline = max(deadline, time.monotonic() + grace)
+    finally:
+        for fd in fds:
+            os.close(fd)
+    return out
 
 
 def read_marks(path, series=None, clocks=None):
@@ -712,7 +820,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     expected = expected_seconds(system, p, total_bytes, nfiles)
     timeout = max(3 * expected, 30.0)
     parallel = int(p["parallel"])
-    relay_proc, port = relays.relay_for(system, parallel)
+    relay_proc, port = relays.relay_for(system, parallel, bool(p.get("gso", False)))
 
     recv_dir = os.path.join(WORK, "recv")
     shutil.rmtree(recv_dir, ignore_errors=True)
@@ -728,7 +836,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     t_snd, t_rcv = os.path.join(tmp, "t-snd.jsonl"), os.path.join(tmp, "t-rcv.jsonl")
 
     code = code_phrase(rng)
-    common = ["--pass", RELAY_PASS, "--no-compress", "--pake", "auto"]
+    common = ["--pass", RELAY_PASS, "--pake", "auto"] + ([] if compressible(p["workload"]) else ["--no-compress"])
     extra_env = {}
     if system.startswith("quic"):
         trust = ["--ca-cert", os.path.join(WORK, "certs", "ca.pem")]
@@ -738,15 +846,18 @@ def run_one(cfg, run, relays, batch_dir, rng):
             global_flags += ["--chunk-size", str(int(p["chunk_size"]))]
         if system == "quic-conns":
             global_flags += ["--experiment-conn-per-stream"]
+        if system == "quic-reno":
+            extra_env.update(RENO_ENV)
         if not p.get("gso", False):
             extra_env["QUIC_GO_DISABLE_GSO"] = "true"
     else:
         global_flags = []
         send_flags = ["--no-local", "--transport", "relay", "--hash", "xxhash"]
-    rcv_cmd = [BIN["quic" if system.startswith("quic") else "baseline"],
+    binary = BIN.get(system, BIN["quic"])  # quic-reno and quic-conns are modes of the quic build
+    rcv_cmd = [binary,
                "--relay", f"{lab.RELAY_IP['rcv']}:{port}"] + common + global_flags + \
               ["--yes", "--overwrite", "--out", recv_dir]
-    snd_cmd = [BIN["quic" if system.startswith("quic") else "baseline"],
+    snd_cmd = [binary,
                "--relay", f"{lab.RELAY_IP['snd']}:{port}"] + common + global_flags + \
               ["send"] + send_flags + [send_path]
 
@@ -770,19 +881,32 @@ def run_one(cfg, run, relays, batch_dir, rng):
     host0 = host_cpu_sample()
     clock0 = clock_sample()
     wall0 = raw_now()
-    rcv = subprocess.Popen(lab.node_command("rcv", rcv_cmd, user=USER, env=env_rcv), cwd=tmp,
-                           stdin=subprocess.DEVNULL, stdout=logs["rcv"], stderr=subprocess.STDOUT)
-    ACTIVE.add(rcv)
-    ready = wait_for_mark(t_rcv, "relay-control-ready", 15)
-    snd0 = raw_now()
-    snd = subprocess.Popen(lab.node_command("snd", snd_cmd, user=USER, env=env_snd), cwd=tmp,
-                           stdin=subprocess.DEVNULL, stdout=logs["snd"], stderr=subprocess.STDOUT)
-    ACTIVE.add(snd)
+    launched = {}
+
+    def launch(side):
+        command, env = (rcv_cmd, env_rcv) if side == "rcv" else (snd_cmd, env_snd)
+        launched[side] = raw_now()
+        proc = subprocess.Popen(lab.node_command(side, command, user=USER, env=env), cwd=tmp,
+                                stdin=subprocess.DEVNULL, stdout=logs[side], stderr=subprocess.STDOUT)
+        ACTIVE.add(proc)
+        return proc
+
+    second = "rcv" if p.get("first") == "snd" else "snd"
+    if second == "snd":
+        rcv = launch("rcv")
+        ready = wait_for_mark(t_rcv, "relay-control-ready", 15)
+        snd = launch("snd")
+    else:
+        snd = launch("snd")
+        ready = wait_for_mark(t_snd, "transport-connected", 15)
+        time.sleep(SETTLE_S + 4 * p["rtt_ms"] / 1000.0)
+        rcv = launch("rcv")
+    snd0 = launched["snd"]
     deadline = time.monotonic() + timeout
-    snd_rc, snd_ru = wait4_timeout(snd, deadline)
-    snd_wall = raw_now() - snd0
-    rcv_rc, rcv_ru = wait4_timeout(rcv, max(deadline, time.monotonic() + 10))
-    wall = raw_now() - wall0
+    exits = wait_exits({"snd": snd, "rcv": rcv}, deadline, 10)
+    (snd_rc, snd_ru, snd_exit), (rcv_rc, rcv_ru, rcv_exit) = exits["snd"], exits["rcv"]
+    snd_wall = (snd_exit or raw_now()) - snd0
+    wall = max(snd_exit or raw_now(), rcv_exit or raw_now()) - wall0
     clock1 = clock_sample()
     host1 = host_cpu_sample()
     timed_out = snd_rc is None or rcv_rc is None
@@ -807,6 +931,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     ms, mr = read_marks(t_snd, clocks=clocks), read_marks(t_rcv, series, clocks)
     result.update({
         "receiver_waited": ready,
+        "came_second": second,
         "wall_s": round(wall, 3),
         "sender_wall_s": round(snd_wall, 3),
         "sender_rc": snd_rc, "receiver_rc": rcv_rc, "timed_out": timed_out,
@@ -842,7 +967,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
         with gzip.open(os.path.join(sdir, f"run{run['order']:04d}-{system}.json.gz"), "wt") as f:
             json.dump({"series": "chunk-done", "t0_ns": t[0], "deltas_ns": [b - a for a, b in zip(t, t[1:])]}, f)
         result["series_file"] = f"series/run{run['order']:04d}-{system}.json.gz"
-    result["metrics"] = metrics(ms, mr, total_bytes)
+    result["metrics"] = metrics(ms, mr, total_bytes, snd_exit, rcv_exit, second, launched[second])
     if profile:
         prof_dir = os.path.join(batch_dir, "profiles")
         os.makedirs(prof_dir, exist_ok=True)
@@ -863,18 +988,23 @@ def run_one(cfg, run, relays, batch_dir, rng):
     return result
 
 
-def metrics(ms, mr, total_bytes):
+def metrics(ms, mr, total_bytes, snd_exit=None, rcv_exit=None, second="snd", launched=None):
+    """Metrics of one run from the marks (ns) of sender and receiver and the
+    exit times (s) of both processes, all on CLOCK_MONOTONIC_RAW. second names
+    the party that came last: T0 to T3 are its marks, and launched is the time
+    (s) at which its command started."""
     def first(m, k):
         return m[k][0] if k in m else None
 
     def last(m, k):
         return m[k][-1] if k in m else None
 
-    t0 = first(ms, "dial-start")
-    t1 = first(ms, "transport-connected")
-    t1d = first(ms, "transport-dial-start")
-    t2 = first(ms, "peer-first-message")
-    t3 = first(ms, "peer-pake-complete")
+    m0 = mr if second == "rcv" else ms
+    t0 = first(m0, "dial-start")
+    t1 = first(m0, "transport-connected")
+    t1d = first(m0, "transport-dial-start")
+    t2 = first(m0, "peer-first-message")
+    t3 = first(m0, "peer-pake-complete")
     t4 = first(mr, "first-data-frame-received")
     t4_send = first(ms, "first-data-send")
     t4_chunk = first(mr, "first-decrypted-data-byte")
@@ -899,6 +1029,14 @@ def metrics(ms, mr, total_bytes):
         "t_first_chunk_ms": ms_between(t0, t4_chunk),
         "t_data_ms": ms_between(t4, t5),
         "t_total_ms": ms_between(t0, t6),
+        # What the user waits for: each command returning to the prompt.
+        "t_sender_exit_ms": ms_between(t0, snd_exit * 1e9) if snd_exit else None,
+        "t_receiver_exit_ms": ms_between(t0, rcv_exit * 1e9) if rcv_exit else None,
+        # The same from the start of the command that came second, whatever
+        # that build does before it dials.
+        "t_command_ms": ms_between(launched * 1e9, t6) if launched else None,
+        "t_command_exit_ms": (ms_between(launched * 1e9, max(snd_exit, rcv_exit) * 1e9)
+                              if launched and snd_exit and rcv_exit else None),
     }
     if out["t_data_ms"]:
         out["goodput_data_mbit"] = round(total_bytes * 8 / (out["t_data_ms"] / 1000) / 1e6, 3)
@@ -1182,6 +1320,7 @@ CSV_FIELDS = ["exp_id", "system", "config_hash", "run_idx", "seed", "warmup", "p
               "rtt_ms", "loss_pct", "rate_mbit", "parallel", "chunk_size", "offload", "gso", "bytes", "files",
               "success", "error", "t0_ns", "t1_ms", "t2_ms", "t3_ms", "t4_ms", "t5_ms", "t6_ms",
               "t_setup_ms", "t_data_ms", "t_total_ms", "goodput_data_mbit", "sender_wall_s",
+              "came_second", "t_sender_exit_ms", "t_receiver_exit_ms", "t_command_ms", "t_command_exit_ms",
               "cpu_sender_s", "cpu_receiver_s", "cpu_relay_s", "rss_sender_kib", "rss_receiver_kib",
               "rss_relay_kib", "wire_bytes_relay", "netem_dropped", "chunk_wait_p95_ms",
               "clock", "clock_ok", "clock_monotonic_over_raw", "clock_realtime_step_ms"]
@@ -1192,15 +1331,18 @@ def export_csv(batch_dir):
     (exp_id, system, config_hash, run_idx, seed, T0-T6, bytes, CPU, peak RAM,
     success, error). T1-T6 are milliseconds after T0; T0 is in nanoseconds of
     the clock named in "clock" (monotonic_raw, or realtime in batches made
-    before the marks moved to CLOCK_MONOTONIC_RAW)."""
+    before the marks moved to CLOCK_MONOTONIC_RAW). T0-T3 are the marks of the
+    party that came second ("came_second", the sender unless the point says
+    otherwise)."""
     runs = load_runs_file(os.path.join(batch_dir, "runs.jsonl"))
     with open(os.path.join(batch_dir, "runs.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=CSV_FIELDS)
         w.writeheader()
         for r in runs:
             ms, mr = r.get("marks_sender") or {}, r.get("marks_receiver") or {}
-            t0 = (ms.get("dial-start") or [None])[0]
-            marks = [(ms, "transport-connected", 0), (ms, "peer-first-message", 0), (ms, "peer-pake-complete", 0),
+            m0 = mr if r.get("came_second") == "rcv" else ms
+            t0 = (m0.get("dial-start") or [None])[0]
+            marks = [(m0, "transport-connected", 0), (m0, "peer-first-message", 0), (m0, "peer-pake-complete", 0),
                      (mr, "first-data-frame-received", 0), (mr, "last-byte-written", -1),
                      (mr, "transfer-verified", -1)]
             rel = []
@@ -1219,7 +1361,10 @@ def export_csv(batch_dir):
                    "files": r.get("files"), "success": r.get("success"), "error": r.get("error"),
                    "t0_ns": t0, "t_setup_ms": m.get("t_setup_ms"), "t_data_ms": m.get("t_data_ms"),
                    "t_total_ms": m.get("t_total_ms"), "goodput_data_mbit": m.get("goodput_data_mbit"),
-                   "sender_wall_s": r.get("sender_wall_s"), "cpu_sender_s": cpu.get("sender"),
+                   "sender_wall_s": r.get("sender_wall_s"), "came_second": r.get("came_second"),
+                   "t_sender_exit_ms": m.get("t_sender_exit_ms"), "t_receiver_exit_ms": m.get("t_receiver_exit_ms"),
+                   "t_command_ms": m.get("t_command_ms"), "t_command_exit_ms": m.get("t_command_exit_ms"),
+                   "cpu_sender_s": cpu.get("sender"),
                    "cpu_receiver_s": cpu.get("receiver"), "cpu_relay_s": cpu.get("relay"),
                    "rss_sender_kib": rss.get("sender"), "rss_receiver_kib": rss.get("receiver"),
                    "rss_relay_kib": rss.get("relay"), "wire_bytes_relay": wire,

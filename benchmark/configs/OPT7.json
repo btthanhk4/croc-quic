@@ -1,0 +1,47 @@
+{
+  "id": "OPT7",
+  "title": "Third round: fast network",
+  "hypotheses": [
+    "H5"
+  ],
+  "seed": 20270104,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic-first",
+    "quic"
+  ],
+  "defaults": {
+    "loss_pct": 0,
+    "rate_mbit": 1000,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": true,
+    "gso": true,
+    "workload": "512MiB",
+    "rtt_ms": 1
+  },
+  "points": [
+    {
+      "label": "gso-on"
+    }
+  ],
+  "notes": [
+    "The operating point gso-on of E7 with a smaller file.",
+    "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test.",
+    "The three nodes share 2 vCPUs, so goodput measures the CPU cost and not the link (see E7)."
+  ],
+  "estimate": {
+    "runs": 36,
+    "operating_points": 1,
+    "seconds": 356,
+    "hours": 0.1,
+    "per_cell_seconds": {
+      "baseline gso-on": 110,
+      "quic gso-on": 110,
+      "quic-prev gso-on": 110
+    },
+    "written": "2026-12-17T13:38:15+00:00"
+  }
+}

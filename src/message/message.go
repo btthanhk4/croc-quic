@@ -46,6 +46,8 @@ const (
 	TypeTransportSelect  Type = "transport-select"
 	TypeExternalIP       Type = "externalip"
 	TypeFinished         Type = "finished"
+	TypePull             Type = "pull"
+	TypeFileHashes       Type = "file-hashes"
 	TypeError            Type = "error"
 	TypeCloseRecipient   Type = "close-recipient"
 	TypeCloseSender      Type = "close-sender"
@@ -77,6 +79,10 @@ type Message struct {
 	Bytes2   []byte   `json:"b2,omitempty"`
 	Num      int      `json:"n,omitempty"`
 	Features []string `json:"f,omitempty"`
+	// Next is a message that the sender of this one would otherwise send one
+	// round trip later. croc-quic's receiver puts PQ setup frame 1 here, inside
+	// its SPAKE2 offer (src/pakekey/PQ.md). Older peers ignore the field.
+	Next *Message `json:"x,omitempty"`
 }
 
 func (m Message) String() string {

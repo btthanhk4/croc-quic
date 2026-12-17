@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Figures for E1-E8 from benchmark/results/processed/<EXP>/summary.json
+"""Figures for E1-E8 and OPT4-OPT6 from benchmark/results/processed/<EXP>/summary.json
 (which analyze.py builds from the raw runs). Writes PNGs to
 benchmark/plots/<EXP>/. Needs matplotlib.
 
@@ -38,8 +38,13 @@ SYSTEMS = {
     "baseline": {"name": "croc v11.7.2 (TCP)", "color": "#257de0", "marker": "o"},
     "quic": {"name": "Croc-QUIC (1 kết nối × N stream)", "color": "#f47230", "marker": "s"},
     "quic-conns": {"name": "QUIC N kết nối × 1 stream", "color": "#00b894", "marker": "^"},
+    # OPT2, OPT3: croc-quic before the speed changes of 17/12.
+    "quic-reno": {"name": "croc-quic trước tối ưu", "color": "#00b894", "marker": "^"},
+    # OPT4 to OPT8: croc-quic of E1 to E8, and after the second round.
+    "quic-first": {"name": "croc-quic bản đầu", "color": "#00b894", "marker": "^"},
+    "quic-prev": {"name": "croc-quic sau đợt hai", "color": "#8e6bd8", "marker": "D"},
 }
-ORDER = ["baseline", "quic", "quic-conns"]
+ORDER = ["baseline", "quic-reno", "quic-first", "quic-prev", "quic", "quic-conns"]
 
 plt.rcParams.update({
     "font.family": ["Segoe UI", "DejaVu Sans"],
@@ -318,12 +323,12 @@ def plot_e6(s):
 
 def dot_rows(ax, s, metric, rows, row_of, scale=1.0):
     """Cleveland dot plot: one row per category, one dot per system."""
-    offsets = {"baseline": -0.12, "quic": 0.12, "quic-conns": 0.0}
+    offsets = {"baseline": -0.12, "quic-first": 0.0, "quic": 0.12, "quic-conns": 0.0}
     for system in ORDER:
         spec = SYSTEMS[system]
         ys, xs, lo, hi = [], [], [], []
         for cell in s["cells"]:
-            if cell["system"] != system:
+            if cell["system"] != system or system not in offsets:
                 continue
             r = row_of(cell)
             st = stat(cell, metric)
@@ -383,8 +388,87 @@ def plot_e8(s):
                    "RTT 20 ms, mất gói 0%, 100 Mbit/s, N = 4, gửi tuần tự · " + ci_note(s), has)]
 
 
+# The third round compares croc v11, the croc-quic of E1 to E8 and the final
+# one. quic-prev, the state between the two, stays in the tables only.
+ROUND3 = ("baseline", "quic-first", "quic")
+
+
+def as_final(plot):
+    """Names quic for what it is in the third round: the final croc-quic."""
+    def wrapped(s):
+        old = SYSTEMS["quic"]
+        SYSTEMS["quic"] = dict(old, name="croc-quic sau tối ưu")
+        try:
+            return plot(s)
+        finally:
+            SYSTEMS["quic"] = old
+    return wrapped
+
+
+@as_final
+def plot_opt4(s):
+    cells = [c for c in s["cells"] if not c["point"].get("first")]
+    sizes = sorted({c["bytes"] for c in cells})
+    fig, axes = plt.subplots(1, len(sizes), figsize=(12, 4.2))
+    for ax, size in zip(axes, sizes):
+        mine = [c for c in cells if c["bytes"] == size]
+        draw_lines(ax, series({"cells": mine}, "t_total_ms", lambda c: c["point"]["rtt_ms"]), ROUND3)
+        ax.set_title(f"Tệp {human_bytes(size)}")
+        ax.set_xlabel("RTT đầu-cuối (ms)")
+        ax.set_ylabel("ms")
+        ax.set_ylim(bottom=0)
+        style(ax)
+    has = legend_below(fig, axes, 3)
+    return [finish(fig, "OPT4", "opt4-small", "OPT4 · Tổng thời gian T0→T6 của tệp nhỏ",
+                   "mất gói 0%, 100 Mbit/s, N = 4 · " + ci_note(s), has)]
+
+
+@as_final
+def plot_opt5(s):
+    """E3's loss sweep again, with the first and the final croc-quic."""
+    cells = [c for c in s["cells"] if c["point"]["rtt_ms"] == 20]
+    losses = sorted({c["point"]["loss_pct"] for c in cells})
+    pos = {v: i for i, v in enumerate(losses)}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    for ax, metric, scale, title, unit in (
+            (axes[0], "goodput_data_mbit", 1.0, "Goodput theo mất gói", "Mbit/s"),
+            (axes[1], "t_total_ms", 1e-3, "Tổng thời gian theo mất gói", "giây")):
+        draw_lines(ax, series({"cells": cells}, metric, lambda c: pos[c["point"]["loss_pct"]], scale=scale), ROUND3)
+        categorical_x(ax, [f"{v:g}%" for v in losses])
+        ax.set_title(title)
+        ax.set_xlabel("mất gói trên chặng relay→receiver")
+        ax.set_ylabel(unit)
+        ax.set_ylim(bottom=0)
+        style(ax)
+    has = legend_below(fig, axes, 3)
+    return [finish(fig, "OPT5", "opt5-loss", "OPT5 · Mất gói, trước và sau tối ưu",
+                   "20 MiB, RTT 20 ms, 100 Mbit/s, N = 4 · " + ci_note(s), has)]
+
+
+@as_final
+def plot_opt6(s):
+    rows = []
+    for cell in s["cells"]:
+        if cell["label"] not in rows:
+            rows.append(cell["label"])
+    names = {"200x4KiB": "200 × 4 KiB", "100x100KiB": "100 × 100 KiB", "50x4MiB": "50 × 4 MiB",
+             "mixed200": "200 tệp 1 KiB–50 MiB"}
+    pretty = []
+    for r in rows:
+        head, _, rtt = r.rpartition("-rtt")
+        pretty.append(f"{names.get(head, head)}, RTT {rtt} ms")
+    fig, ax = plt.subplots(figsize=(10, 4.0))
+    dot_rows(ax, s, "t_total_ms", rows, lambda c: c["label"], scale=1 / 1000)
+    ax.set_title("Thời gian tổng T0→T6")
+    ax.set_xlabel("giây")
+    ax.set_yticklabels(pretty)
+    has = legend_below(fig, [ax], 3)
+    return [finish(fig, "OPT6", "opt6-files", "OPT6 · Nhiều tệp, trước và sau tối ưu",
+                   "mất gói 0%, 100 Mbit/s, N = 4 · " + ci_note(s), has)]
+
+
 PLOTTERS = {"E1": plot_e1, "E2": plot_e2, "E3": plot_e3, "E4": plot_e4, "E5": plot_e5, "E6": plot_e6,
-            "E7": plot_e7, "E8": plot_e8}
+            "E7": plot_e7, "E8": plot_e8, "OPT4": plot_opt4, "OPT5": plot_opt5, "OPT6": plot_opt6}
 
 
 def main():

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
+	"github.com/schollz/pake/v3"
 	"golang.org/x/time/rate"
 
 	"github.com/schollz/croc/v11/src/codephrase"
@@ -46,6 +47,10 @@ type Viewer struct {
 	chats    *rate.Limiter
 	done     chan struct{}
 
+	// order is held from the moment frames leave the jitter buffer until
+	// Events.Video has them: frames arrive on streams read by goroutines of
+	// their own, and would overtake one another in between. Locked before mu.
+	order    sync.Mutex
 	mu       sync.Mutex
 	keys     *epochKeys
 	previous *epochKeys // for frames of the last epoch still in flight
@@ -92,18 +97,28 @@ func Join(ctx context.Context, cfg ViewerConfig) (*Viewer, error) {
 		chats: rate.NewLimiter(ChatPerSecond, ChatPerSecond), done: make(chan struct{}),
 		jitter: newJitterBuffer(), seen: make(map[uint32]uint64),
 	}
-	if v.conn, err = dialRoom(ctx, cfg.Relay, RoomPrefixView+invite.RoomID); err != nil {
+	p, err := pakekey.Init([]byte(invite.PAKEPassphrase), 0, pakekey.DefaultCurve, pakekey.PurposeLive, invite.RoomID)
+	if err != nil {
 		return nil, err
 	}
-	if err := v.join(); err != nil {
+	early := v.sign(OpJoinEarly, &JoinEarly{
+		ViewerPub: public, PakeA: p.Bytes(), SupportsDatagram: !cfg.NoDatagrams, PreferredLayer: cfg.PreferredLayer,
+	}, invite.RoomID, 0)
+	if v.conn, err = dialRoom(ctx, cfg.Relay, RoomPrefixView+invite.RoomID, early, JoinDialTimeout); err != nil {
+		return nil, err
+	}
+	if err := v.join(p); err != nil {
 		return nil, v.conn.close(err)
 	}
 	go v.run()
 	return v, nil
 }
 
-// join runs joined → join_req → join_welcome → ready_media.
-func (v *Viewer) join() error {
+// join runs joined → join_welcome after the join_early that went out with the
+// relay admission: the relay starts the media as it forwards join_welcome.
+// When the relay or the streamer is older, it runs joined → join_req →
+// join_welcome → ready_media.
+func (v *Viewer) join(p *pake.Pake) error {
 	m, err := v.conn.expect(OpJoined, JoinTimeout)
 	if err != nil {
 		return awaitRelay(err, OpJoined)
@@ -118,13 +133,12 @@ func (v *Viewer) join() error {
 	v.id = joined.ViewerID
 	_ = v.relaySeq.accept(joined.MsgSeq)
 
-	p, err := pakekey.Init([]byte(v.invite.PAKEPassphrase), 0, pakekey.DefaultCurve, pakekey.PurposeLive, v.invite.RoomID)
-	if err != nil {
-		return err
+	early := v.conn.early && joined.Early
+	if !early {
+		v.mu.Lock()
+		v.sendLocked(OpJoinReq, &JoinReq{ViewerID: v.id, ViewerPub: v.public, PakeA: p.Bytes()}, joined.Epoch)
+		v.mu.Unlock()
 	}
-	v.mu.Lock()
-	v.sendLocked(OpJoinReq, &JoinReq{ViewerID: v.id, ViewerPub: v.public, PakeA: p.Bytes()}, joined.Epoch)
-	v.mu.Unlock()
 
 	welcome, err := v.awaitWelcome()
 	if err != nil {
@@ -147,6 +161,9 @@ func (v *Viewer) join() error {
 	}
 	v.ticket = secrets.ChatTicket
 	v.origin = time.UnixMilli(secrets.StreamOriginMs)
+	if early {
+		return nil
+	}
 	v.mu.Lock()
 	v.sendLocked(OpReadyMedia, &ReadyMedia{ViewerID: v.id, SupportsDatagram: !v.cfg.NoDatagrams, PreferredLayer: v.cfg.PreferredLayer}, 0)
 	v.mu.Unlock()
@@ -206,8 +223,14 @@ func (v *Viewer) sendLocked(op string, body controlBody, epoch uint32) {
 	if epoch == 0 && v.keys != nil {
 		epoch = v.keys.epoch
 	}
+	v.conn.send(v.sign(op, body, v.session.String(), epoch))
+}
+
+// sign encodes a message with the next msg_seq. Once the session runs, callers
+// hold v.mu.
+func (v *Viewer) sign(op string, body controlBody, room string, epoch uint32) []byte {
 	v.msgSeq++
-	*body.base() = Base{RoomID: v.session.String(), Epoch: epoch, MsgSeq: v.msgSeq}
+	*body.base() = Base{RoomID: room, Epoch: epoch, MsgSeq: v.msgSeq}
 	var key ed25519.PrivateKey
 	if op != OpPing {
 		key = v.private
@@ -215,9 +238,8 @@ func (v *Viewer) sendLocked(op string, body controlBody, epoch uint32) {
 	frame, err := EncodeControl(op, body, key)
 	if err != nil {
 		log.Errorf("live: %v", err)
-		return
 	}
-	v.conn.send(frame)
+	return frame
 }
 
 // ID returns the viewer ID the relay assigned.
@@ -410,6 +432,8 @@ func (v *Viewer) video(p *packet) {
 		h, plain, err = OpenVideo(p.wire, keys.tracks[p.Track], v.streamer)
 	}
 	now := time.Now()
+	v.order.Lock()
+	defer v.order.Unlock()
 	v.mu.Lock()
 	if err != nil {
 		v.rejected++
@@ -477,6 +501,7 @@ func (v *Viewer) tick() {
 		case <-v.conn.ctx.Done():
 			return
 		case now := <-ticker.C:
+			v.order.Lock()
 			v.mu.Lock()
 			if now.Sub(lastPing) >= PingPeriod {
 				lastPing = now
@@ -496,6 +521,7 @@ func (v *Viewer) tick() {
 			}
 			v.mu.Unlock()
 			v.emit(ready)
+			v.order.Unlock()
 			if stats != nil && v.cfg.Events.Stats != nil {
 				v.cfg.Events.Stats(*stats)
 			}

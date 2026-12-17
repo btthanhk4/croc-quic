@@ -81,6 +81,9 @@ var (
 
 // ServeLive runs one client of a live room until it leaves.
 func (h *Hub) ServeLive(ctx context.Context, name string, stream *quictransport.StreamConn) {
+	if conn := stream.QUICConn(); conn != nil {
+		conn.SetCongestionFlows(quictransport.LiveCongestionFlows)
+	}
 	c := newClient(ctx, stream)
 	defer c.cancel(nil)
 	kind, roomID, _ := strings.Cut(strings.TrimPrefix(name, RoomPrefix), ":")
@@ -184,6 +187,7 @@ type room struct {
 	epoch   uint32
 	host    *client // nil while the streamer is away
 	hostSeq seqGuard
+	joinFor bool   // the streamer answers join_for
 	outSeq  uint64 // msg_seq of the relay's own messages
 	paused  bool
 	expiry  *time.Timer // ends the room when the grace window is over
@@ -275,7 +279,7 @@ func (h *Hub) createRoom(c *client, roomID string) (*room, error) {
 	}
 	copy(r.secret[:], secret)
 	r.hostSeq.last = body.MsgSeq
-	r.host = c
+	r.host, r.joinFor = c, body.JoinFor
 	if err := h.register(r); err != nil {
 		return nil, err
 	}
@@ -328,7 +332,7 @@ func (h *Hub) resumeRoom(c *client, roomID string) (*room, error) {
 	if r.host != nil {
 		r.host.cancel(errReplaced)
 	}
-	r.host = c
+	r.host, r.joinFor = c, body.JoinFor
 	r.paused = false
 	if r.expiry != nil {
 		r.expiry.Stop()
@@ -408,6 +412,12 @@ func (r *room) hostMessage(c *client, payload []byte) error {
 		}
 		if v := r.viewers[body.Target]; v != nil {
 			v.send(payload)
+			if m.Op == OpJoinWelcome && v.start != nil {
+				// The viewer asked for the media in join_early.
+				v.joining.Stop()
+				v.readyLocked(*v.start)
+				v.start = nil
+			}
 		}
 	case OpKickViewer:
 		v := r.viewers[body.Target]
@@ -704,19 +714,4 @@ func (r *room) snapshot(track uint8) []*packet {
 // live reports whether track carried a frame lately. Callers hold r.mu.
 func (r *room) live(track uint8, now time.Time) bool {
 	return !r.cache[track].last.IsZero() && now.Sub(r.cache[track].last) < 2*time.Second
-}
-
-// viewerIDs lists the viewers of a room, for tests.
-func (h *Hub) viewerIDs(roomID string) []uint32 {
-	r := h.lookup(roomID)
-	if r == nil {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	ids := make([]uint32, 0, len(r.viewers))
-	for id := range r.viewers {
-		ids = append(ids, id)
-	}
-	return ids
 }

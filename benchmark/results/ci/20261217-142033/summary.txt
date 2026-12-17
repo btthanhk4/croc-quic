@@ -1,0 +1,8 @@
+gofmt rc=0 seconds=0
+vet rc=0 seconds=6
+staticcheck rc=0 seconds=6
+build rc=0 seconds=2
+test rc=0 seconds=115
+race rc=0 seconds=214
+data_races=0
+quic-go-patches rc=0

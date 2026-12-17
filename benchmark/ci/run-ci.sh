@@ -37,7 +37,9 @@ else
 fi
 step build env CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /dev/null .
 step test go test -count=1 -timeout 900s ./...
-step race go test -race -count=1 -timeout 1500s ./...
+# Two packages at a time: TestLiveTenViewers plays ten viewers in real time and
+# misses frames when the race detector and other packages take every CPU.
+step race go test -race -p 2 -count=1 -timeout 1500s ./...
 echo "data_races=$(grep -c 'WARNING: DATA RACE' "$OUT/race.log")" | tee -a "$OUT/summary.txt"
 grep -E "^(--- FAIL|FAIL)" "$OUT/test.log" "$OUT/race.log" | head -40 >> "$OUT/summary.txt"
 echo "logs: $OUT"

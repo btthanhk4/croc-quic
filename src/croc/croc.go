@@ -78,6 +78,9 @@ const (
 	maxReconnectAttempts               = 10
 	reconnectCandidateHandshakeTimeout = 2 * time.Second
 	maxDecompressedChunkSize           = models.TCP_BUFFER_SIZE/2 + 8
+	// relayCapabilityLifetime is a little less than the relay's own limit
+	// (30 s). Offering an expired capability costs a round trip.
+	relayCapabilityLifetime = 25 * time.Second
 )
 
 func init() {
@@ -162,6 +165,9 @@ type Options struct {
 	QlogDir string `json:"-"`
 	// TLSKeyLogFile writes TLS secrets for Wireshark (debugging only).
 	TLSKeyLogFile string `json:"-"`
+
+	// ahead is the connection that ConnectAhead has started.
+	ahead *relayAhead
 
 	// OutDir is the folder a receive writes into; empty means the working
 	// directory. Receive opens it once and resolves every receive read and
@@ -277,49 +283,66 @@ type Client struct {
 	dataAEAD               cipher.AEAD
 
 	// tcp connections
-	connectionsMu              sync.RWMutex
-	conn                       []*comm.Comm
-	baseRoomName               string
-	pakePassphrase             string
-	pakeInitiator              []byte
-	pakeResponder              []byte
-	pakeCurve                  string
-	pakeKeys                   pakekey.Keys
-	pakeConfirmationPending    bool
-	activePAKE                 pakekey.Mode
-	pakeUpgradeBinding         string
-	pakeUpgradeRequested       bool
-	pqInitiator                *pakekey.PQInitiator
-	pqResponder                *pakekey.PQResponder
-	peerSAS                    bool
-	sasVerified                bool
-	sasPending                 bool
-	nextReconnectRoom          string
-	relayControlAddress        string
-	relayCapability            string
-	relayControlPeerToPeer     bool
-	reconnectRelayAddresses    []string
-	reconnectRelayMu           sync.Mutex
-	reconnectVersion           int
-	peerReconnectVersion       int
-	peerPerFileCompression     bool
-	peerInlineMetadata         bool
-	peerProgressiveHash        bool
-	peerChunkedFileInfo        bool
-	peerStagedTransport        bool
-	peerImplicitTailcatReady   bool
+	connectionsMu           sync.RWMutex
+	conn                    []*comm.Comm
+	baseRoomName            string
+	pakePassphrase          string
+	pakeInitiator           []byte
+	pakeResponder           []byte
+	pakeCurve               string
+	pakeKeys                pakekey.Keys
+	pakeConfirmationPending bool
+	activePAKE              pakekey.Mode
+	pakeUpgradeBinding      string
+	pakeUpgradeRequested    bool
+	pqInitiator             *pakekey.PQInitiator
+	pqResponder             *pakekey.PQResponder
+	pqEarly                 *earlyPQ
+	// peerPakeStarted: Receive already sent the first PAKE message, with the
+	// relay admission (startPeerPake).
+	peerPakeStarted          bool
+	peerSAS                  bool
+	sasVerified              bool
+	sasPending               bool
+	nextReconnectRoom        string
+	relayControlAddress      string
+	relayCapability          string
+	localIPsOnce             sync.Once
+	localIPs                 []string
+	relayCapabilityExpires   time.Time
+	relayControlPeerToPeer   bool
+	reconnectRelayAddresses  []string
+	reconnectRelayMu         sync.Mutex
+	reconnectVersion         int
+	peerReconnectVersion     int
+	peerPerFileCompression   bool
+	peerInlineMetadata       bool
+	peerProgressiveHash      bool
+	peerChunkedFileInfo      bool
+	peerStagedTransport      bool
+	peerImplicitTailcatReady bool
+	// pipelineAllowed: this client offers the transfer pipeline (pipeline.go);
+	// peerPipeline: so does the peer.
+	pipelineAllowed            bool
+	peerPipeline               bool
 	incomingFileManifest       *incomingFileManifest
 	tailcat                    tailcatClientState
 	transportSelectionReceived bool
 	selectedDataTransport      atomic.Int32
 	senderRouteReady           chan struct{}
-	filesReady                 chan struct{}
-	filesReadyErr              error
-	filesReadyOnce             sync.Once
-	senderRouteReadyOnce       sync.Once
-	externalIPReady            chan struct{}
-	externalIPReadyOnce        sync.Once
-	transferStarted            atomic.Bool
+	// filesListed is closed once the file list lacks nothing but hashes, and
+	// filesReady once these are there too, or could not be had.
+	filesListed          chan struct{}
+	filesListedOnce      sync.Once
+	filesReady           chan struct{}
+	filesReadyErr        error
+	filesReadyOnce       sync.Once
+	preparation          filePreparation
+	listLacksHashes      atomic.Bool
+	senderRouteReadyOnce sync.Once
+	externalIPReady      chan struct{}
+	externalIPReadyOnce  sync.Once
+	transferStarted      atomic.Bool
 	// quic owns this client's QUIC connection to the relay: every control and
 	// data stream of the transfer is opened on it.
 	quic *quictransport.Dialer
@@ -348,7 +371,13 @@ type Client struct {
 	// filesWrittenByReceiver tracks destination indexes this session opened
 	// or created. --stdout cleanup must not remove a skipped or unchanged file:
 	// FilesToTransferCurrentNum stays at zero when nothing was written.
-	filesWrittenByReceiver   map[int]struct{}
+	filesWrittenByReceiver map[int]struct{}
+	// partialFiles are the files that an interrupted attempt left incomplete.
+	partialFiles map[string]*partialFile
+	// overwriteAccepted are the files that the user has agreed to overwrite, and
+	// printed those that have gone to the standard output, by partialKey.
+	overwriteAccepted        map[string]bool
+	printed                  map[string]bool
 	preparedHashAlgorithm    string
 	sourceSnapshots          []os.FileInfo
 	remainingPreparationOnce sync.Once
@@ -428,6 +457,8 @@ type SenderInfo struct {
 	ReconnectVersion       int
 	NextReconnectRoom      string
 	Features               []string `json:",omitempty"`
+	// Early is the unit that the sender starts right behind this list.
+	Early *dataUnit `json:",omitempty"`
 }
 
 const (
@@ -517,6 +548,8 @@ func newClient(ops Options, transport tailcatDataTransport) (c *Client, err erro
 
 	c.conn = make([]*comm.Comm, 16)
 	c.filesReady = make(chan struct{})
+	c.filesListed = make(chan struct{})
+	c.pipelineAllowed = pipelineAllowed(c.Options)
 
 	// initialize throttler
 	if c.Options.ThrottleUpload != "" && c.Options.IsSender {
@@ -549,6 +582,7 @@ func newClient(ops Options, transport tailcatDataTransport) (c *Client, err erro
 	c.senderRouteReady = make(chan struct{})
 	c.externalIPReady = make(chan struct{})
 	c.stop = newStop(quictransport.WithDialer(context.Background(), c.quic))
+	c.stop.hash = c.hashSourceFile
 	return
 }
 
@@ -622,11 +656,22 @@ type transferAttemptState struct {
 	dataWorkers    sync.WaitGroup
 	errc           chan error
 	control        *comm.Comm
-	once           sync.Once
-	tailcat        tailcatAttemptState
+	// reader, if set, is the only reader of the control stream.
+	reader  *controlReader
+	once    sync.Once
+	tailcat tailcatAttemptState
 	// failStreams, if set, runs before report closes the control stream, so
 	// that in croc-quic the close carries the error's code (D7), not a FIN.
 	failStreams func(error)
+
+	// Transfer pipeline (pipeline.go). sending or receiving is set when both
+	// peers use it. secured is closed once the peer has proved that it knows
+	// the code and dataAEAD is set; failures carries errors of this side to the
+	// control loop (fail).
+	sending   *sendPipeline
+	receiving *receivePipeline
+	secured   chan struct{}
+	failures  chan error
 }
 
 func (a *transferAttemptState) report(err error) {
@@ -722,6 +767,7 @@ func (c *Client) setRelayControlRoute(address, capability string, peerToPeer boo
 	defer c.reconnectRelayMu.Unlock()
 	c.relayControlAddress = address
 	c.relayCapability = capability
+	c.relayCapabilityExpires = time.Now().Add(relayCapabilityLifetime)
 	c.relayControlPeerToPeer = peerToPeer
 	c.Options.RelayAddress = address
 	reconnectRelayAddresses := []string{address}
@@ -752,6 +798,9 @@ func (c *Client) reconnectRelayCandidates() []string {
 func (c *Client) currentRelayControlRoute() (address, capability string) {
 	c.reconnectRelayMu.Lock()
 	defer c.reconnectRelayMu.Unlock()
+	if time.Now().After(c.relayCapabilityExpires) {
+		return c.relayControlAddress, ""
+	}
 	return c.relayControlAddress, c.relayCapability
 }
 
@@ -851,6 +900,8 @@ func (c *Client) resetForReconnectAttempt(attempt int) error {
 	c.activePAKE = ""
 	c.pakeUpgradeBinding = ""
 	c.pakeUpgradeRequested = false
+	c.peerPakeStarted = false
+	c.dropDataConnections()
 	c.pakeInitiator = nil
 	c.pakeResponder = nil
 	c.pakeCurve = ""
@@ -865,6 +916,7 @@ func (c *Client) resetForReconnectAttempt(attempt int) error {
 	c.peerChunkedFileInfo = false
 	c.peerStagedTransport = false
 	c.peerImplicitTailcatReady = false
+	c.peerPipeline = false
 	c.retainCompletedReceiveIdentities()
 	c.bundles = bundleClientState{}
 	c.receiveChoices = nil
@@ -1451,8 +1503,7 @@ func (c *Client) sendCollectFiles(filesInfo []FileInfo) (err error) {
 		c.preparedHashAlgorithm = progressiveHashAlgorithm
 	}
 	preparedFirstRegular := false
-	var scratch filePreparationScratch
-
+	var toPrepare []int
 	for i, fileInfo := range c.FilesToTransfer {
 		fullPath := sourceFilePath(fileInfo)
 
@@ -1478,17 +1529,36 @@ func (c *Client) sendCollectFiles(filesInfo []FileInfo) (err error) {
 			preparedFirstRegular = true
 		}
 		if prepareNow {
-			if err = c.prepareFile(i, c.preparedHashAlgorithm, &scratch); err != nil {
-				return err
-			}
+			toPrepare = append(toPrepare, i)
 		}
 		totalFilesSize += fileInfo.Size
-		log.Debugf("file %d info: %+v", i, c.FilesToTransfer[i])
-		fmt.Fprintf(os.Stderr, "\r                                 ")
-		output, _ := termui.Output(os.Stderr)
-		fmt.Fprintf(output, "\rSending %d files (%s)", i, utils.ByteCountDecimal(totalFilesSize))
 	}
 	log.Debugf("longestFilename: %+v", c.longestFilename)
+	c.printSendSummary(totalFilesSize)
+	// What the list lacks from here on are hashes. A pipelined transfer can
+	// start without them, and then the output belongs to it.
+	c.filesListedOnce.Do(func() {
+		if c.filesListed != nil {
+			close(c.filesListed)
+		}
+	})
+	const clearStatus = "\r                                 \r"
+	lastStatus, reading, shown := time.Now(), 0, false
+	err = c.prepareFiles(toPrepare, c.preparedHashAlgorithm, func(int) {
+		reading++
+		if now := time.Now(); now.Sub(lastStatus) > 100*time.Millisecond && !c.activeTransferStarted() {
+			lastStatus, shown = now, true
+			fmt.Fprintf(os.Stderr, "%sReading file %d of %d", clearStatus, reading, len(toPrepare))
+		}
+	})
+	if shown && !c.activeTransferStarted() {
+		fmt.Fprint(os.Stderr, clearStatus)
+	}
+	return err
+}
+
+// printSendSummary tells what is going to be sent.
+func (c *Client) printSendSummary(totalFilesSize int64) {
 	fname := fmt.Sprintf("%d files", len(c.FilesToTransfer))
 	folderName := fmt.Sprintf("%d folders", c.TotalNumberFolders)
 	displayName := ""
@@ -1515,7 +1585,6 @@ func (c *Client) sendCollectFiles(filesInfo []FileInfo) (err error) {
 	} else {
 		fmt.Fprintf(output, "\rSending %s (%s)\n", fname, utils.ByteCountDecimal(totalFilesSize))
 	}
-	return
 }
 
 const compressionSampleSize = 256 << 10
@@ -1787,6 +1856,7 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 	defer c.stop.Cancel()
 	defer func() { c.closeQUIC(err) }()
 	defer c.closeTailcatBundle()
+	go c.localAddresses()
 	var skipped int
 	warningContext := c.symlinkWarningContext(c.clientContext())
 	filesInfo, skipped, err = prepareSendSymlinks(warningContext, filesInfo)
@@ -1898,6 +1968,14 @@ func (c *Client) Send(filesInfo []FileInfo, emptyFoldersToTransfer []FileInfo, t
 	select {
 	case err = <-hashResult:
 		if err != nil {
+			if c.listLacksHashes.Load() {
+				// The transfer has started without the hash of this file. Let
+				// it tell the receiver that it ends.
+				select {
+				case <-errchan:
+				case <-time.After(time.Second):
+				}
+			}
 			return err
 		}
 		err = <-errchan
@@ -1951,9 +2029,21 @@ func (c *Client) Receive() (err error) {
 		return err
 	}
 	defer c.closeReceiveFilesystem()
+	go c.localAddresses()
 	c.setReceiveStatus(receiveStatusConnecting)
-	route, err := c.connectReceiverPublicRelayControl(c.stop.ctx, c.Options.RelayAddress6, c.Options.RelayAddress)
+	// The header and the first PAKE message follow the relay admission at
+	// once: waiting for its answer would cost a round trip to the relay.
+	early, err := c.earlyReceiverFrames()
 	if err != nil {
+		return err
+	}
+	route, err := c.connectReceiverPublicRelayControl(c.stop.ctx, early, c.Options.RelayAddress6, c.Options.RelayAddress)
+	if err != nil {
+		if code, ended := peerEndedTransfer(err); ended {
+			// The sender refused the PAKE message that went out with the
+			// relay admission.
+			return fmt.Errorf("the peer ended the transfer (%s): %w", code, err)
+		}
 		err = fmt.Errorf("could not connect to %s: %w", c.Options.RelayAddress, err)
 		log.Debug(err)
 		return
@@ -1967,9 +2057,15 @@ func (c *Client) Receive() (err error) {
 	log.Debugf("receiver connection established: %+v", c.connection(0))
 	log.Debugf("banner: %s", route.banner)
 
-	if err = c.connection(0).Send(handshakeRequest); err != nil {
-		log.Errorf("handshake send error: %v", err)
+	if !route.earlySent {
+		for _, frame := range early {
+			if err = c.connection(0).Send(frame); err != nil {
+				log.Errorf("handshake send error: %v", err)
+				break
+			}
+		}
 	}
+	c.peerPakeStarted = len(early) > 1
 	// The sender alone decides how many data streams carry chunks (its
 	// --streams value, announced in its PAKE features), and the receiver
 	// opens the same number, see dataStreamCount.
@@ -1981,6 +2077,9 @@ func (c *Client) Receive() (err error) {
 		}
 		return c.receiverReconnectRelayAttempt(attempt)
 	})
+	if c.Options.Stdout {
+		c.dropPartialFiles()
+	}
 	if err == nil {
 		if c.numberOfTransferredFiles+len(c.EmptyFoldersToTransfer) == 0 {
 			output, colorEnabled := termui.Output(os.Stderr)
@@ -2063,44 +2162,20 @@ func (c *Client) transfer() (err error) {
 		}
 	}
 
-	type controlResult struct {
-		data []byte
-		err  error
-	}
-	frames := make(chan controlResult)
-	readRequests := make(chan struct{})
-	readPending := false
-	readerStop := make(chan struct{})
-	readerDone := make(chan struct{})
-	go func() {
-		defer close(readerDone)
-		for {
-			select {
-			case <-readRequests:
-			case <-readerStop:
-				return
-			}
-			data, receiveErr := attempt.control.Receive()
-			if receiveErr != nil {
-				cancelAttempt(transferDisconnectError{err: receiveErr})
-			}
-			select {
-			case frames <- controlResult{data, receiveErr}:
-			case <-readerStop:
-				return
-			}
-			if receiveErr != nil {
-				return
-			}
-		}
-	}()
+	attempt.reader = newControlReader(attempt.control, func(err error) {
+		cancelAttempt(transferDisconnectError{err: err})
+	})
+	told := false // the peer has been sent a message that says why
 	defer func() {
-		close(readerStop)
+		close(attempt.reader.stop)
 		// This runs before the cleanup registered above, and the control
-		// stream must carry the reason too (D7).
-		c.setStreamCloseCode(err)
+		// stream must carry the reason too (D7). After a message it ends with
+		// FIN: aborting it could destroy the message on its way.
+		if !told {
+			c.setStreamCloseCode(err)
+		}
 		attempt.control.Close()
-		<-readerDone
+		<-attempt.reader.done
 	}()
 	// The control owner serializes both peer messages and bundle worker results.
 controlLoop:
@@ -2112,13 +2187,10 @@ controlLoop:
 		}
 		var data []byte
 		var done bool
-		if !readPending {
-			readRequests <- struct{}{}
-			readPending = true
-		}
+		attempt.reader.request()
 		select {
-		case frame := <-frames:
-			readPending = false
+		case frame := <-attempt.reader.frames:
+			attempt.reader.pending = false
 			data, err = frame.data, frame.err
 		case decision := <-attempt.sasDecisions:
 			if err = c.processSASDecision(decision, attempt); err != nil {
@@ -2127,6 +2199,13 @@ controlLoop:
 			continue
 		case <-attempt.ctx.Done():
 			err = context.Cause(attempt.ctx)
+			break controlLoop
+		case <-attempt.pipelineWake():
+			if done, err = attempt.receiving.step(); err != nil || done {
+				break controlLoop
+			}
+			continue
+		case err = <-attempt.failures:
 			break controlLoop
 		case unit := <-attempt.bundleReceived:
 			if finishErr := c.finishReceivedBundle(unit); finishErr != nil {
@@ -2175,6 +2254,13 @@ controlLoop:
 			break
 		}
 	}
+	if c.Key != nil && isTransferDisconnectError(err) && c.ctxErr() == nil {
+		// Whatever failed, a write for example, may have failed because the peer
+		// has given up, and then it has said why.
+		if data := attempt.reader.lastWords(c.Key, reasonGrace); data != nil {
+			_, err = c.processMessage(data, attempt)
+		}
+	}
 	state := c.lifecycleSnapshot()
 	if err := c.ctxErr(); err != nil && state.Successful {
 		c.updateLifecycle(func(state *transferLifecycle) { state.Successful = false })
@@ -2189,10 +2275,10 @@ controlLoop:
 		err = nil
 	}
 	if c.Options.IsSender && state.Successful {
-		for _, file := range c.FilesToTransfer {
-			if file.TempFile {
-				fmt.Println("Removing " + file.Name)
-				os.Remove(file.Name)
+		for i := range c.FilesToTransfer {
+			if c.FilesToTransfer[i].TempFile {
+				fmt.Println("Removing " + c.FilesToTransfer[i].Name)
+				os.Remove(c.FilesToTransfer[i].Name)
 			}
 		}
 	}
@@ -2222,8 +2308,9 @@ controlLoop:
 		if rootErr != nil {
 			return rootErr
 		}
-		if err = root.Remove(pathToFile); err != nil {
-			log.Warnf("error removing %s: %v", pathToFile, err)
+		// The pipeline removes a file as soon as it has printed it.
+		if removeErr := root.Remove(pathToFile); removeErr != nil && !(attempt.pipelined() && os.IsNotExist(removeErr)) {
+			log.Warnf("error removing %s: %v", pathToFile, removeErr)
 		}
 		fmt.Fprint(os.Stderr, "\n")
 	}
@@ -2236,7 +2323,8 @@ controlLoop:
 		err = fmt.Errorf("room (secure channel) not ready, maybe peer disconnected")
 	}
 	if err != nil && !isTransferDisconnectError(err) {
-		c.SendError()
+		// Codes other than 6 say more than the message.
+		told = c.SendError() && quicCodeForError(err) == quictransport.CodeInternal && (c.quic == nil || !c.quic.Cancelled())
 	}
 	return
 }
@@ -2409,7 +2497,8 @@ func (c *Client) processSenderInfo(senderInfo SenderInfo) (done bool, err error)
 		if len(fi.Name) > c.longestFilename {
 			c.longestFilename = len(fi.Name)
 		}
-		if strings.HasPrefix(fi.Name, "croc-stdin-") && c.Options.SendingText {
+		// The pipeline shows a text from memory; croc writes it to a file.
+		if strings.HasPrefix(fi.Name, "croc-stdin-") && c.Options.SendingText && !c.pipelined() {
 			c.FilesToTransfer[i].Name, err = utils.RandomFileName()
 			if err != nil {
 				return
@@ -2476,6 +2565,11 @@ func (c *Client) processSenderInfo(senderInfo SenderInfo) (done bool, err error)
 	output, _ := termui.Output(os.Stderr)
 	fmt.Fprintf(output, "\nReceiving (%s)\n", c.transferDirection())
 
+	if attempt := c.bundleState().attempt; attempt.pipelined() {
+		if err = attempt.receiving.noteFolders(c.EmptyFoldersToTransfer); err != nil {
+			return true, err
+		}
+	}
 	for i := 0; i < len(c.EmptyFoldersToTransfer); i += 1 {
 		root, rootErr := c.receiveFilesystem()
 		if rootErr != nil {
@@ -2528,6 +2622,15 @@ func (c *Client) processSenderInfo(senderInfo SenderInfo) (done bool, err error)
 		if errStopTransfer != nil {
 			err = errStopTransfer
 		}
+		// In the pipeline nobody answers the last message.
+		done = c.pipelined()
+	}
+	if attempt := c.bundleState().attempt; attempt.pipelined() {
+		if err = attempt.receiving.offer(senderInfo.Early); err != nil {
+			return true, err
+		}
+	} else if senderInfo.Early != nil {
+		return true, errors.New("the sender started the transfer without being asked")
 	}
 	log.Debug(c.FilesToTransfer)
 	c.updateLifecycle(func(state *transferLifecycle) { state.FileInfoTransferred = true })
@@ -2550,15 +2653,20 @@ func (c *Client) processMessagePake(m message.Message, attempt *transferAttemptS
 	if !c.Options.IsSender {
 		c.setReceiveStatus(receiveStatusAuthenticatingCode)
 	}
-	if handled, selectErr := c.selectPeerPake(m); handled || selectErr != nil {
+	if handled, selectErr := c.selectPeerPake(m, attempt); handled || selectErr != nil {
 		return selectErr
+	}
+	if c.answersEarlyPQ(m) {
+		c.adoptEarlyPQ()
 	}
 	if err := c.requireTransferPakeVersion(m.Version); err != nil {
 		return err
 	}
 	if c.transferPakeMode() == pakekey.ModePQ {
-		return c.processMessagePQ(m)
+		return c.processMessagePQ(m, attempt)
 	}
+	// The sender chose SPAKE2: the PQ exchange in the offer ends here.
+	c.dropEarlyPQ()
 	c.recordPeerFeatures(m.Features)
 	if c.pakeConfirmationPending || c.Key != nil {
 		return pakeHandshakeError{err: fmt.Errorf("unexpected duplicate PAKE payload")}
@@ -2600,6 +2708,7 @@ func (c *Client) processMessagePake(m message.Message, attempt *transferAttemptS
 			return pakeHandshakeError{err: err}
 		}
 		c.pakeConfirmationPending = true
+		c.openPipeline(attempt)
 		log.Debug("sender sending pake+salt")
 		err = message.Send(c.connection(0), nil, message.Message{
 			Type:     message.TypePAKE,
@@ -2628,6 +2737,7 @@ func (c *Client) processMessagePake(m message.Message, attempt *transferAttemptS
 			return pakeHandshakeError{err: err}
 		}
 		c.pakeConfirmationPending = true
+		c.openPipeline(attempt)
 		err = message.Send(c.connection(0), nil, message.Message{
 			Type:    message.TypePAKEConfirm,
 			Version: pakekey.ProtocolVersion,
@@ -2636,6 +2746,7 @@ func (c *Client) processMessagePake(m message.Message, attempt *transferAttemptS
 		if err != nil {
 			return pakeHandshakeError{err: err}
 		}
+		return c.sendEarlySASInit(attempt)
 	}
 	return nil
 }
@@ -2691,6 +2802,9 @@ func (c *Client) processMessagePakeConfirm(m message.Message, attempt *transferA
 		return pakeHandshakeError{err: err}
 	}
 	c.dataAEAD = dataAEAD
+	if attempt.pipelined() {
+		close(attempt.secured)
+	}
 	if attempt != nil {
 		attempt.sas.root = c.pakeKeys.SASRoot
 		attempt.sas.sessionID = c.pakeKeys.SessionID
@@ -2702,19 +2816,59 @@ func (c *Client) processMessagePakeConfirm(m message.Message, attempt *transferA
 	return c.beginSAS(attempt)
 }
 
+// activateRelayDataChannels opens the data streams and lets the transfer go on
+// meanwhile. Each stream takes a round trip to the relay, and the metadata
+// and the first file request, which travel on the control stream, take longer
+// than that: a stream that is still missing when the first chunk is due joins
+// the transfer when it opens, as the streams of a relay ramp do. A stream that
+// cannot be opened ends the attempt.
 func (c *Client) activateRelayDataChannels(attempt *transferAttemptState) (err error) {
+	c.selectedDataTransport.Store(selectedTransportRelay)
+	attempt.finishTailcatSetup()
+	if !attempt.pipelined() {
+		// The pipeline has opened them during the key exchange.
+		c.startRelayDataChannels(attempt)
+	}
+	return c.finishDataTransportActivation()
+}
+
+func (c *Client) startRelayDataChannels(attempt *transferAttemptState) {
 	count := c.dataStreamCount()
 	log.Debugf("opening %d QUIC data streams", count)
 	indices := make([]int, count)
 	for i := range indices {
 		indices[i] = i
 	}
-	if err := c.openRelayChannels(attempt, indices, !c.Options.IsSender); err != nil {
-		return err
+	go func() {
+		if err := c.openRelayChannels(attempt, indices, !c.Options.IsSender); err != nil {
+			attempt.reportUnlessFinished(err)
+		}
+	}()
+}
+
+// reasonGrace is how long a stream that has ended waits for the control stream
+// to say why.
+const reasonGrace = time.Second
+
+// reportUnlessFinished is report for work that may outlive the attempt: a
+// failure that the end of the attempt causes is not an error of the transfer.
+func (a *transferAttemptState) reportUnlessFinished(err error) {
+	if isTransferDisconnectError(err) && a.ctx != nil {
+		// A peer that gives up sends the reason and then closes its streams, and
+		// the reason is on another stream than this one. A lost connection ends
+		// the control stream, and with it the attempt, at the same moment.
+		timer := time.NewTimer(reasonGrace)
+		select {
+		case <-a.ctx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
 	}
-	c.selectedDataTransport.Store(selectedTransportRelay)
-	attempt.finishTailcatSetup()
-	return c.finishDataTransportActivation()
+	a.dataMu.Lock()
+	defer a.dataMu.Unlock()
+	if !a.dataClosed {
+		a.report(err)
+	}
 }
 
 func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []int, startReceive bool) (err error) {
@@ -2728,6 +2882,11 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 		return fmt.Errorf("bad relay address %s: %w", relayControlAddress, err)
 	}
 
+	// The streams belong to this attempt: its end also ends the opening.
+	dialContext := c.stop.ctx
+	if attempt.ctx != nil {
+		dialContext = attempt.ctx
+	}
 	errc := make(chan error, len(indices))
 	wg.Add(len(indices))
 	for _, index := range indices {
@@ -2744,7 +2903,7 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 			server := relayControlAddress
 			log.Debugf("opening data stream %d to %s", j, server)
 			dataConn, _, _, fast, connErr := tcp.ConnectToTCPServerWithCapabilityContext(
-				c.stop.ctx,
+				dialContext,
 				server,
 				c.Options.RelayPassword,
 				fmt.Sprintf("%s-%d", c.Options.RoomName, j),
@@ -2771,6 +2930,8 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 			}
 			if startReceive && !c.Options.IsSender {
 				c.startReceiveData(j, dataConn, attempt)
+			} else if attempt.sending != nil {
+				c.startSendData(dataConn, attempt)
 			} else if c.Options.IsSender {
 				c.startLateSenderWorker(dataConn, attempt)
 			}
@@ -2796,9 +2957,20 @@ type tailcatDialResult struct {
 	err    error
 }
 
+// advertisedExternalIP is the address of this side that the peer displays.
 func (c *Client) advertisedExternalIP() string {
-	localIPs, _ := utils.GetLocalIPs()
-	return preferredPublicIP(c.ExternalIP, localIPs)
+	if observed := peerIP(c.ExternalIP); isPublicIP(observed) {
+		return observed
+	}
+	return preferredPublicIP(c.ExternalIP, c.localAddresses())
+}
+
+// localAddresses lists the addresses of this machine. Windows needs tens of
+// milliseconds for it, so the list is made once, and Send and Receive start
+// on it while they connect.
+func (c *Client) localAddresses() []string {
+	c.localIPsOnce.Do(func() { c.localIPs, _ = utils.GetLocalIPs() })
+	return c.localIPs
 }
 
 func (c *Client) sendExternalIP() error {
@@ -2830,8 +3002,7 @@ func (c *Client) processExternalIP(m message.Message) (done bool, err error) {
 	log.Debug("received encrypted external endpoint metadata")
 	if c.Options.IsSender {
 		c.waitForExternalIP()
-		localIPs, _ := utils.GetLocalIPs()
-		advertisedIP := preferredPublicIP(c.ExternalIP, localIPs)
+		advertisedIP := c.advertisedExternalIP()
 		log.Debugf("advertising public IP: %s", advertisedIP)
 		err = message.Send(c.connection(0), c.Key, message.Message{
 			Type:    message.TypeExternalIP,
@@ -2876,6 +3047,13 @@ func (c *Client) processMessage(payload []byte, attempt *transferAttemptState) (
 		}
 	}
 
+	if attempt.pipelined() {
+		switch m.Type {
+		case message.TypeRecipientReady, message.TypeCloseSender, message.TypeCloseRecipient, message.TypeFilePrepared,
+			message.TypeBundleRequest, message.TypeBundleOffer, message.TypeBundleReady, message.TypeBundleDone, message.TypeBundleClosed:
+			return false, fmt.Errorf("%s message in a pipelined transfer", m.Type)
+		}
+	}
 	if c.bundleState().lifecycle.ActiveID != 0 {
 		switch m.Type {
 		case message.TypeFinished, message.TypeRecipientReady, message.TypeCloseSender, message.TypeCloseRecipient:
@@ -2887,10 +3065,25 @@ func (c *Client) processMessage(payload []byte, attempt *transferAttemptState) (
 		err = c.processSASMessage(m, attempt)
 	case message.TypeBundleRequest, message.TypeBundleOffer, message.TypeBundleReady, message.TypeBundleDone, message.TypeBundleClosed:
 		err = bundleVisibleError(c.processBundleMessage(m, attempt))
+	case message.TypePull:
+		if attempt == nil || attempt.sending == nil || !c.lifecycleSnapshot().FileInfoTransferred {
+			return true, errors.New("unexpected request for data")
+		}
+		return false, attempt.sending.pull(m)
+	case message.TypeFileHashes:
+		if attempt == nil || attempt.receiving == nil || !c.lifecycleSnapshot().FileInfoTransferred {
+			return true, errors.New("unexpected file hashes")
+		}
+		return false, attempt.receiving.addHashes(m)
 	case message.TypeFinished:
-		err = message.Send(c.connection(0), c.Key, message.Message{
-			Type: message.TypeFinished,
-		})
+		if attempt.pipelined() && !c.Options.IsSender {
+			return true, errors.New("the sender ended the transfer, which is up to the receiver")
+		}
+		if !attempt.pipelined() {
+			err = message.Send(c.connection(0), c.Key, message.Message{
+				Type: message.TypeFinished,
+			})
+		}
 		done = true
 		c.updateLifecycle(func(state *transferLifecycle) { state.Successful = true })
 		c.tailcat.terminal.Store(true)
@@ -3020,14 +3213,31 @@ func (c *Client) processMessage(payload []byte, attempt *transferAttemptState) (
 func (c *Client) updateIfSenderChannelSecured() (err error) {
 	state := c.lifecycleSnapshot()
 	if c.Options.IsSender && state.ChannelSecured && !state.FileInfoTransferred {
-		if err := c.waitForFilesReady(c.stop.ctx); err != nil {
-			return err
-		}
-		if failure, ok := c.preparationErr.Load().(preparationFailure); ok {
-			return failure.err
-		}
-		if err := c.finalizeHashNegotiation(); err != nil {
-			return err
+		var files []FileInfo
+		var missing []int
+		var early *dataUnit
+		pipelined := c.pipelined()
+		if pipelined {
+			if err := c.waitForFilesListed(c.stop.ctx); err != nil {
+				return err
+			}
+			files, missing = c.preparation.list(c)
+			c.listLacksHashes.Store(len(missing) > 0)
+			if !c.activeTransferStarted() {
+				// After a reconnect the receiver has the first files already.
+				early = firstUnit(files)
+			}
+		} else {
+			if err := c.waitForFilesReady(c.stop.ctx); err != nil {
+				return err
+			}
+			if failure, ok := c.preparationErr.Load().(preparationFailure); ok {
+				return failure.err
+			}
+			if err := c.finalizeHashNegotiation(); err != nil {
+				return err
+			}
+			files = c.FilesToTransfer
 		}
 		machID, _ := machineid.ID()
 		nextReconnectRoom := ""
@@ -3043,7 +3253,7 @@ func (c *Client) updateIfSenderChannelSecured() (err error) {
 			c.nextReconnectRoom = nextReconnectRoom
 		}
 		err = c.sendSenderInfo(SenderInfo{
-			FilesToTransfer:        c.FilesToTransfer,
+			FilesToTransfer:        files,
 			EmptyFoldersToTransfer: c.EmptyFoldersToTransfer,
 			MachineID:              machID,
 			ExternalIP:             externalIP,
@@ -3056,6 +3266,7 @@ func (c *Client) updateIfSenderChannelSecured() (err error) {
 			NextReconnectRoom:      nextReconnectRoom,
 			Features:               c.senderManifestFeatures(),
 			BundleLimits:           c.senderBundleLimits(),
+			Early:                  early,
 		})
 		if err != nil {
 			log.Error(err)
@@ -3063,7 +3274,9 @@ func (c *Client) updateIfSenderChannelSecured() (err error) {
 		}
 
 		c.updateLifecycle(func(state *transferLifecycle) { state.FileInfoTransferred = true })
-		if c.progressiveHashActive() {
+		if pipelined {
+			c.bundleState().attempt.sending.start(early, missing)
+		} else if c.progressiveHashActive() {
 			c.startRemainingFilePreparation()
 		}
 	}
@@ -3426,6 +3639,11 @@ func (c *Client) updateState(attempt *transferAttemptState) (err error) {
 		return
 	}
 
+	if attempt != nil && attempt.receiving != nil {
+		// The control loop goes on with the pipeline.
+		attempt.receiving.signal()
+		return nil
+	}
 	err = c.updateIfRecipientHasFileInfo()
 	if err != nil {
 		return
@@ -3509,7 +3727,7 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
 			}
 			if c.ctxErr() == nil {
 				if c.activeTransferStarted() {
-					attempt.report(transferDisconnectError{err: err})
+					attempt.reportUnlessFinished(transferDisconnectError{err: err})
 				} else if c.selectedDataTransport.Load() == selectedTransportTailcat {
 					attempt.report(c.tailcatError("data connection", err, ""))
 				}
@@ -3663,7 +3881,7 @@ func (c *Client) receiveData(i int, dataConn *comm.Comm, attempt *transferAttemp
 			})
 			if err != nil {
 				if c.ctxErr() == nil {
-					attempt.report(transferDisconnectError{err: err})
+					attempt.reportUnlessFinished(transferDisconnectError{err: err})
 				}
 				return
 			}
@@ -3759,7 +3977,7 @@ func (c *Client) sendData(i int, dataConn *comm.Comm, fread *os.File, queue *req
 			benchtiming.Mark("first-data-send")
 			if err = dataConn.Send(dataToSend); err != nil {
 				if c.ctxErr() == nil {
-					attempt.report(transferDisconnectError{err: err})
+					attempt.reportUnlessFinished(transferDisconnectError{err: err})
 				}
 				return
 			}

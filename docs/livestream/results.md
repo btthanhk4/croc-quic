@@ -202,3 +202,26 @@ Hướng cải thiện (chưa làm): streamer coi hàng đợi upload đứng y�
 - `go test -count=1 ./...` trên laptop (WSL2 Ubuntu, Go 1.27.5): 25 gói `ok`, exit 0 (16/12 18:15–18:17Z). Sau khi thêm Web UI, chạy lại được 26 gói `ok` (thêm `src/livestream/webui`); `-race` cho `livestream`, `webui`, `cli` đều xanh.
 - Relay bật live (mặc định) dùng `LiveRelayConfig` cho mọi kết nối, nhận thêm datagram và uni stream. Client truyền tệp không dùng hai thứ này. `--no-live` đưa relay về đúng cấu hình cũ.
 - `ClientConfig()` và `RelayConfig()` không đổi. Test cũ kiểm `MaxIncomingUniStreams < 0` vẫn qua.
+
+## 8. Sau đợt tối ưu tốc độ (17/12)
+
+Các thay đổi 9–12 trong [`../speed-1712.md`](../speed-1712.md). Dữ liệu ở `benchmark/results/livestream/`.
+
+| Chỉ số | Bản đầu | Bản cuối |
+|---|---|---|
+| Qua Sydney: mở trang Player tới khi thấy hình, viewer 1 / viewer 2 | 3,30 / 3,53 s | 0,80 / 0,97 s |
+| Qua Sydney: thời gian vào phòng, viewer 1 / viewer 2 | 766 / 743 ms | 1.254 / 612 ms |
+| Một máy: mở trang tới khi thấy hình | 2,70 s (2,03–3,59) | 0,64 s (0,23–0,99) |
+| Đứt mạng 5 s: có hình lại sau khi mạng nối | ≤ 5,3 s | ≤ 1,3 s |
+| Đứt mạng 12 s: có hình lại sau khi mạng nối | ≤ 1,3 s | ≤ 1,3 s |
+| Viewer 600 kbit/s, mất gói 2 %: FPS trung vị | 24 | 24 |
+| Viewer 200 kbit/s, mất gói 5 %: FPS trung vị | 4 | 6 |
+| Viewer khỏe trong các ca trên: FPS trung vị | 30 | 30 |
+
+- Qua Sydney, bản đầu đo một lượt buổi sáng ở RTT khoảng 143 ms (`ui-inet-opt-20261217/`); bản cuối là trung vị hai lượt buổi tối ở RTT khoảng 190 ms (`ui-join-20261217/`). Các dòng lab: một lượt mỗi ca (`ac5-20261217T154739Z/`, `ac2-20261217T154350Z/`).
+- **Giao thức, không trình duyệt:** 16 lượt vào phòng qua Sydney, streamer và viewer cùng ở xa relay: vào phòng trung vị 0,62 s (0,58–0,88), có hình sau 0,68 s. Đó là hơn ba vòng client–relay một chút: hai vòng của viewer và một vòng của streamer.
+- **So xen kẽ trong cùng điều kiện mạng** với bản chưa có thay đổi 11, hai lượt mỗi bản: viewer 2 vào phòng sau 0,61 s thay vì 0,90–0,93 s; từ lúc mở trang tới khi thấy hình 0,87 s thay vì 1,02 s (trung vị bốn lượt xem).
+- **Chưa giải thích được:** trong trình duyệt, viewer đầu tiên vào phòng sau khoảng 1,25 s, chậm hơn 0,94 s của bản trước. Đo thẳng giao thức không thấy lượt đầu chậm hơn các lượt sau.
+- **LS-AC5 chạy lại** (`ac5-20261217T154739Z/`): đứt 5 s và 12 s đều có khung lại sau ≤ 1,3 s, 30 fps, không ai bị ngắt. Kick sau 0,27 s; mã cũ bị từ chối (code 4), mã mới vào được; kết thúc live: viewer đóng sau 1,06 s, streamer sau 0,31 s.
+- **LS-AC2 chạy lại** (`ac2-20261217T154350Z/`): viewer 600 kbit/s xuống 360p sau 5 s, 24 fps; viewer 200 kbit/s được 6 fps, trễ 770 ms; viewer khỏe giữ 30 fps, 100 % khung.
+- **Chức năng qua Sydney:** phát, xem, chat hai chiều, đổi tầng 360p/720p/Auto, đổi mã, kick, kết thúc đều đạt; 0 gói bị từ chối.

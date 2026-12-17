@@ -23,12 +23,13 @@ Bản này thay cho đặc tả v5.0 ("Đặc tả toàn phần để code từ 
 | 15 | Không có giới hạn tốc độ vào phòng theo nguồn sau khi bỏ `admissionLimits` | — | Giữ giới hạn theo phòng `--live-max-join-rate` (30/s). Giới hạn kết nối QUIC theo IP nguồn (`--max-conns-per-source`, mặc định 72) vẫn áp dụng: một lớp học sau cùng một NAT tối đa 72 viewer, trừ khi nâng cờ này |
 | 16 | Từ chối viewer (sai phòng, phòng đầy) chỉ bằng CONNECTION_CLOSE | CONNECTION_CLOSE có thể tới trước chữ "ok" của bắt tay relay, client chỉ thấy stream bị reset, không biết lý do | Relay gửi bản tin `error` không ký `{code, reason}` rồi mới đóng. Client đọc nó ở bước chờ `joined` |
 | 17 | Relay "chuyển thẳng" chat | Relay kiểm được vé và chữ ký chat vì chỉ dùng khóa công khai | Relay bỏ khung chat sai vé, sai chữ ký hoặc giả người gửi trước khi phát, đồng thời giới hạn 5 tin/s cho mỗi viewer |
+| 18 | §6.1 viewer vào phòng qua bốn lượt chờ relay nối tiếp nhau: yêu cầu vào relay → `joined` → `join_req`/`join_welcome` → `ready_media` | Trên đường client–relay có RTT 145 ms, riêng việc chờ đã gần 0,6 s, chưa kể vòng đi về giữa relay và streamer | Viewer gửi `join_early` ngay sau yêu cầu vào relay, và relay bắt đầu phát media cùng lúc chuyển `join_welcome`. Còn hai lượt chờ: bắt tay QUIC, rồi một vòng cho mọi thứ còn lại. Streamer cũng gửi `create_room` ngay sau yêu cầu vào relay. Chi tiết ở mục 3 |
 
-Các điểm v5.0 đúng và giữ nguyên: số overhead (video 124 B, audio 116 B), khóa theo track bằng HKDF, nonce = Epoch ‖ TrackSeq, ghim khóa streamer bằng 16 hex đầu SHA-256, PAKE SPAKE2 p384 với `pakekey.PurposeLive`, 16 bản tin điều khiển, giữ nguyên `ClientConfig()`/`RelayConfig()` của truyền tệp.
+Các điểm v5.0 đúng và giữ nguyên: số overhead (video 124 B, audio 116 B), khóa theo track bằng HKDF, nonce = Epoch ‖ TrackSeq, ghim khóa streamer bằng 16 hex đầu SHA-256, PAKE SPAKE2 p384 với `pakekey.PurposeLive`, 16 bản tin điều khiển (v5.1 thêm hai, xem điểm 18), giữ nguyên `ClientConfig()`/`RelayConfig()` của truyền tệp.
 
 ## 2. Kiến trúc
 
-Một streamer đẩy media lên relay một lần. Relay chép bản mã tới N viewer (SFU, không chuyển mã). Relay không có khóa media: nó chỉ đọc header rõ để định tuyến, và kiểm được những gì chỉ cần khóa công khai (chữ ký chat, chữ ký `join_req`).
+Một streamer đẩy media lên relay một lần. Relay chép bản mã tới N viewer (SFU, không chuyển mã). Relay không có khóa media: nó chỉ đọc header rõ để định tuyến, và kiểm được những gì chỉ cần khóa công khai (chữ ký chat, chữ ký `join_req` và `join_early`).
 
 - Một cổng UDP, mặc định 9009, dùng chung với truyền tệp. Relay nhận ra client live qua tên room `live-sfu-v2:{host|resume|view}:<RoomID>` sau bắt tay relay sẵn có (mật khẩu relay vẫn bắt buộc). Client live bỏ qua giới hạn 30 lần vào phòng mỗi phút của truyền tệp và không ghép cặp 1–1.
 - Mỗi client live mở **một kết nối QUIC riêng** (không dùng chung với truyền tệp):
@@ -62,6 +63,14 @@ Vector kiểm (`src/livestream/testvectors_test.go`), đã đối chiếu với 
 4. Viewer kiểm theo đúng thứ tự: (1) `pin(s_pub)` khớp mã mời, (2) chữ ký, (3) mới chạy PAKE và giải bọc. Sai bước nào cũng ngắt với mã 2 (`CodeAuthFailed`). Streamer trả `join_welcome` cả cho mật khẩu sai, nhưng viewer sai mật khẩu không tính được `K_wrap`. Mỗi lần thử sai chỉ cho biết đúng một mật khẩu là sai.
 5. Viewer gửi `ready_media{preferred_layer, supports_datagram}`. Relay đẩy GOP cache rồi luồng live.
 
+**Vào phòng sớm (từ 17/12, mặc định).** Viewer gộp bước 2 và bước 5 vào một bản tin `join_early{viewer_pub, pake_a, supports_datagram, preferred_layer}` ký bằng V_Priv_k, và ghi nó vào stream ngay sau yêu cầu vào relay, không chờ câu trả lời (`dialRoom`, `tcp.ConnectToTCPServerEarlyData`). Đây là dữ liệu 1-RTT, gửi sau khi đã kiểm chứng chỉ relay; 0-RTT vẫn tắt.
+
+- Lúc đó viewer chưa biết `viewer_id` và SessionID, nên `room_id` của `join_early` là RoomID trong mã mời. Relay kiểm chữ ký, kiểm RoomID đúng là phòng viewer đã vào và kiểm danh sách thu hồi. Sau đó nó gửi cho streamer `join_for{viewer_id, request}`, trong đó `request` là nguyên phong bì `join_early` đã ký.
+- Streamer kiểm lại chữ ký rồi trả `join_welcome` như bước 3. Relay chuyển `join_welcome` và phát media ngay sau nó, coi như đã nhận `ready_media`.
+- Không mất tính chất an toàn nào. SessionID và `viewer_id` vẫn nằm trong AAD của `enc_secrets`, nên relay gán sai `viewer_id` hay tráo phòng chỉ làm viewer giải bọc thất bại. PAKE có RoomID trong ngữ cảnh. Media gửi sớm là bản mã; viewer sai mật khẩu không có khóa để đọc, và trước đây cũng xin được bản mã đó bằng `ready_media`.
+- Tương thích: streamer báo `join_for: true` trong `create_room`/`resume_room`, relay báo lại cho viewer bằng `early: true` trong `joined`. Không có cờ này thì relay bỏ qua `join_early`, còn viewer đi tiếp theo bước 2–5 với cùng `pake_a`. Gặp relay cũ chỉ biết bắt tay PAKE thì viewer không gửi `join_early`.
+- Trang Player có thể chưa giải mã được khi media tới. Bridge giữ các khung từ keyframe gần nhất và chỉ chuyển cho trang sau `player_ready` (chờ tối đa 5 s).
+
 Vé chat: `ChatTicket_k = Ed25519_S_Priv("croc-live-chat-ticket-v1" ‖ SessionID ‖ epoch ‖ viewer_id ‖ ViewerPub_k)`. Streamer chat với `viewer_id = 0` và vé tự ký.
 
 ## 4. Định dạng gói (big-endian)
@@ -82,11 +91,13 @@ Phong bì: `{"op", "body_b64", "sig_b64"}` (base64 chuẩn có padding). Chữ k
 
 | op | Chiều | Ký | Thay đổi so với v5.0 |
 |---|---|---|---|
-| create_room | streamer → relay | S_Priv | — |
+| create_room | streamer → relay | S_Priv | thêm `join_for` (streamer hiểu `join_for`) |
 | challenge | relay → streamer | không | chỉ gửi trên room `resume:` |
 | resume_room | streamer → relay | S_Priv | epoch phải lớn hơn epoch relay đang giữ |
-| joined | relay → viewer; relay → streamer (viewer_id 0) | không | còn dùng để xác nhận create_room, resume_room, rotate_invite |
-| join_req | viewer → relay → streamer | V_Priv | — |
+| joined | relay → viewer; relay → streamer (viewer_id 0) | không | còn dùng để xác nhận create_room, resume_room, rotate_invite; thêm `early` (relay nhận `join_early`) |
+| join_req | viewer → relay → streamer | V_Priv | chỉ còn dùng với relay hoặc streamer cũ |
+| join_early | viewer → relay | V_Priv | mới; gộp `join_req` và `ready_media`, `room_id` là RoomID |
+| join_for | relay → streamer | không; `request` bên trong do V_Priv ký | mới; chuyển `join_early` kèm `viewer_id` |
 | join_welcome | streamer → relay → viewer | S_Priv | AAD có viewer_pub |
 | ready_media | viewer → relay | V_Priv | gửi lại để đổi tầng ưu tiên |
 | viewer_stats | relay → streamer, mỗi 1 s | không | thêm `viewer_layers` |
@@ -113,7 +124,7 @@ Mã lỗi: 7 mã sẵn có (0 completed, 1 user cancel, 2 auth failed, 3 protoco
 - **Audio:** hàng đợi 10 gói (200 ms) mỗi viewer, đầy thì bỏ gói cũ nhất.
 - **Simulcast (chỉ khi `preferred_layer = 0`):** đầu vào là tỉ lệ khung bị bỏ trong 1 s gần nhất và tuổi khung trong hàng đợi, không dùng RTT. Hạ khi bỏ > 15 % hoặc trễ hàng đợi > 200 ms liên tục 3 s. Nâng theo mục 1, điểm 2. Mọi lần đổi tầng xảy ra tại keyframe của tầng đích. Streamer tắt một tầng thì viewer được chuyển sang tầng còn lại.
 - **PLI:** relay chuyển tối đa một `pli_req` mỗi 1,5 s cho cả phòng.
-- **Giới hạn:** `--max-viewers-per-room` (1000), `--live-max-join-rate` (30 lần/s mỗi phòng), tối đa 128 phòng live, viewer phải tới `ready_media` trong 15 s.
+- **Giới hạn:** `--max-viewers-per-room` (1000), `--live-max-join-rate` (30 lần/s mỗi phòng), tối đa 128 phòng live, viewer phải vào xong (có `join_welcome` sau `join_early`, hoặc gửi `ready_media`) trong 15 s.
 - **Vòng đời:**
   - streamer mất kết nối thì phòng chuyển `paused` và giữ 15 s;
   - `end_live` thì relay báo mọi viewer, đóng mọi kết nối với mã 0 rồi xóa phòng.

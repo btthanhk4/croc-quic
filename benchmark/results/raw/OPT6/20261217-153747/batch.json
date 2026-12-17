@@ -1,0 +1,422 @@
+{
+ "config": {
+  "id": "OPT6",
+  "title": "Third round: many files",
+  "hypotheses": [
+   "H1"
+  ],
+  "seed": 20261222,
+  "warmups": 1,
+  "runs": 6,
+  "systems": [
+   "baseline",
+   "quic-first",
+   "quic"
+  ],
+  "defaults": {
+   "workload": "100x1MiB",
+   "rtt_ms": 20,
+   "loss_pct": 0,
+   "rate_mbit": 100,
+   "parallel": 4,
+   "chunk_size": 32768,
+   "offload": false,
+   "gso": false
+  },
+  "points": [
+   {
+    "workload": "200x4KiB",
+    "rtt_ms": 20,
+    "label": "200x4KiB-rtt20"
+   },
+   {
+    "workload": "100x100KiB",
+    "rtt_ms": 100,
+    "label": "100x100KiB-rtt100"
+   }
+  ],
+  "notes": [
+   "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test.",
+   "Each file costs the two step-by-step systems a fixed number of round trips, so their time grows with the number of files: 1000 files at 100 ms would take about 7 minutes a run. 100 and 200 files show the same cost per file.",
+   "6 measured runs per cell after 1 warm-up, as in the mixed set of E8."
+  ],
+  "estimate": {
+   "runs": 42,
+   "operating_points": 2,
+   "seconds": 1511,
+   "hours": 0.42,
+   "per_cell_seconds": {
+    "baseline 100x100KiB-rtt100": 339,
+    "baseline 200x4KiB-rtt20": 148,
+    "quic 100x100KiB-rtt100": 339,
+    "quic 200x4KiB-rtt20": 148,
+    "quic-first 100x100KiB-rtt100": 339,
+    "quic-first 200x4KiB-rtt20": 148
+   },
+   "written": "2026-12-17T15:37:17+00:00"
+  }
+ },
+ "config_hash": "a51b03792e174776ae97b17e6539dfb0c8054c37ac16041aa24a3f1141c2efe3",
+ "batch": "20261217-153747",
+ "environment": {
+  "kernel": "7.0.0-1021-aws",
+  "machine": "x86_64",
+  "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+  "cpu_count": 2,
+  "wsl2": false,
+  "host": {
+   "sys_vendor": "Amazon EC2",
+   "product_name": "m7i-flex.large",
+   "mem_total_mib": 7775
+  },
+  "thread_siblings": {
+   "cpu0": "0-1",
+   "cpu1": "0-1"
+  },
+  "node_cpus": "shared: the nodes are not pinned and share every CPU",
+  "net.ipv4.tcp_congestion_control": "cubic",
+  "net.ipv4.tcp_congestion_control@cq-rly": "cubic",
+  "net.core.rmem_max": "16777216",
+  "net.core.rmem_max@cq-rly": "16777216",
+  "net.core.wmem_max": "16777216",
+  "net.core.wmem_max@cq-rly": "16777216",
+  "net.ipv4.tcp_rmem": "4096\t131072\t33554432",
+  "net.ipv4.tcp_rmem@cq-rly": "4096\t131072\t33554432",
+  "net.ipv4.tcp_wmem": "4096\t16384\t4194304",
+  "net.ipv4.tcp_wmem@cq-rly": "4096\t16384\t4194304",
+  "net.core.default_qdisc": "fq_codel",
+  "net.core.default_qdisc@cq-rly": "",
+  "quic_go_congestion_control": "Reno (quic-go v0.66.0 default; croc-quic leaves it unchanged)",
+  "ethtool_k": {
+   "cq-snd/va-snd": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   },
+   "cq-rly/va-rly": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   },
+   "cq-rly/vb-rly": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   },
+   "cq-rcv/vb-rcv": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   }
+  },
+  "mtu": {
+   "va-snd": "1500",
+   "vb-rly": "1500"
+  },
+  "tools": {
+   "tc": "/usr/sbin/tc",
+   "iperf3": "/usr/bin/iperf3",
+   "tcpdump": "/usr/bin/tcpdump",
+   "nft": "/usr/sbin/nft",
+   "ethtool": "/usr/sbin/ethtool"
+  },
+  "clock": {
+   "tick": 10000,
+   "freq_ppm": 0.351,
+   "offset": 0,
+   "status": "0x2000",
+   "adjtimex_state": 0,
+   "hv_timesync_implicit": null,
+   "timesyncd": "inactive",
+   "host_offset_ms": null,
+   "held": true
+  },
+  "clock_rate_5s": {
+   "seconds_raw": 5.000286,
+   "monotonic_over_raw": 1.0,
+   "realtime_minus_monotonic_ms": 0.002
+  },
+  "writeback": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10",
+   "held": true
+  }
+ },
+ "clock_hold": {
+  "before": {
+   "tick": 10000,
+   "freq_ppm": 0.395,
+   "offset": 0,
+   "status": "0x2000",
+   "adjtimex_state": 0,
+   "hv_timesync_implicit": null,
+   "timesyncd": "inactive",
+   "host_offset_ms": null,
+   "held": false
+  },
+  "at": "2026-12-17T14:54:37+00:00",
+  "settle": {
+   "settled": true,
+   "windows": [
+    {
+     "seconds_raw": 10.000144,
+     "monotonic_over_raw": 1.000001,
+     "realtime_minus_monotonic_ms": -0.008,
+     "tick": 10000,
+     "host_offset_ms": null
+    },
+    {
+     "seconds_raw": 10.000148,
+     "monotonic_over_raw": 1.0,
+     "realtime_minus_monotonic_ms": 0.002,
+     "tick": 10000,
+     "host_offset_ms": null
+    },
+    {
+     "seconds_raw": 10.000089,
+     "monotonic_over_raw": 1.0,
+     "realtime_minus_monotonic_ms": 0.002,
+     "tick": 10000,
+     "host_offset_ms": null
+    }
+   ]
+  },
+  "after": {
+   "tick": 10000,
+   "freq_ppm": 0.39,
+   "offset": 0,
+   "status": "0x2000",
+   "adjtimex_state": 0,
+   "hv_timesync_implicit": null,
+   "timesyncd": "inactive",
+   "host_offset_ms": null,
+   "held": true
+  },
+  "recheck": {
+   "settled": true,
+   "windows": [
+    {
+     "seconds_raw": 10.000159,
+     "monotonic_over_raw": 1.000001,
+     "realtime_minus_monotonic_ms": -0.003,
+     "tick": 10000,
+     "host_offset_ms": null
+    },
+    {
+     "seconds_raw": 10.000149,
+     "monotonic_over_raw": 1.0,
+     "realtime_minus_monotonic_ms": 0.002,
+     "tick": 10000,
+     "host_offset_ms": null
+    },
+    {
+     "seconds_raw": 10.000134,
+     "monotonic_over_raw": 1.0,
+     "realtime_minus_monotonic_ms": 0.002,
+     "tick": 10000,
+     "host_offset_ms": null
+    }
+   ]
+  }
+ },
+ "writeback_hold": {
+  "before": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10"
+  },
+  "at": "2026-12-17T14:55:07+00:00",
+  "after": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10"
+  },
+  "now": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10"
+  }
+ },
+ "bench_user_linger": true,
+ "binaries": {
+  "baseline": {
+   "path": "/home/ubuntu/bench/bin/croc-baseline",
+   "sha256": "407f93d587a6cf2209628fd9f815add43ec5b4e1663ba3ed8f91cc12b975125d",
+   "git": ""
+  },
+  "quic": {
+   "path": "/home/ubuntu/bench/bin/croc-quic-r3",
+   "sha256": "0f98c8f32dba97c69cfe1f01dbe953b253c80ea9b103ee737e8e815e3e987f9d",
+   "git": ""
+  },
+  "quic-prev": {
+   "path": "/home/ubuntu/bench/bin/croc-quic-prev",
+   "sha256": "82eb6ea909d82ba896d8fe579d21948442696d55f052de70e30f8a7feaf86d10"
+  },
+  "quic-first": {
+   "path": "/home/ubuntu/bench/bin/croc-quic-first",
+   "sha256": "53e5fc6e301be3283ff2f35f37069334094b5c7f9efe90fa42568620fce9001e"
+  }
+ },
+ "order_seed": 20261222,
+ "verification": {
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": \"100x100KiB-rtt100\", \"loss_pct\": 0, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 100, \"workload\": \"100x100KiB\"}": {
+   "rtt_ms": 100.0,
+   "loss_pct": 0.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 50.073,
+      "avg_ms": 50.129,
+      "max_ms": 50.286,
+      "mdev_ms": 0.057,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 50.071,
+      "avg_ms": 50.133,
+      "max_ms": 50.401,
+      "mdev_ms": 0.059,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 100.144,
+   "rtt_error_pct": 0.14400000000000546,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 88.40547995237316,
+    "retransmits": 0
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.99691656611844,
+    "lost_percent": 0,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 47368,
+     "packets_dropped": 0,
+     "drop_pct": 0.0
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8075: root refcnt 3 limit 25000 delay 25ms seed 1235726135813119372\n Sent 10024 bytes 104 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8076: root refcnt 3 limit 25000 delay 25ms seed 16052148122983393616\n Sent 10024 bytes 104 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8077: root refcnt 3 limit 25000 delay 25ms rate 100Mbit seed 2890731904222279718\n Sent 95827588 bytes 71927 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 66b 1p requeues 0\n",
+    "rcv->rly": "qdisc netem 8078: root refcnt 3 limit 25000 delay 25ms seed 14568562647931733361\n Sent 817711 bytes 12325 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 66b 1p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 25.0,
+    "quarter_ms": 25.0,
+    "steps": [
+     {
+      "quarter_ms": 25.0,
+      "rtt_measured_ms": 100.124,
+      "error_pct": 0.124
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": \"200x4KiB-rtt20\", \"loss_pct\": 0, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"200x4KiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 0.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.041,
+      "avg_ms": 10.173,
+      "max_ms": 10.486,
+      "mdev_ms": 0.111,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.065,
+      "avg_ms": 10.205,
+      "max_ms": 10.53,
+      "mdev_ms": 0.099,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.106,
+   "rtt_error_pct": 0.5300000000000082,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 94.71580867255787,
+    "retransmits": 0
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.99803233686393,
+    "lost_percent": 0,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46993,
+     "packets_dropped": 0,
+     "drop_pct": 0.0
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8075: root refcnt 3 limit 25000 delay 5ms seed 1235726135813119372\n Sent 19894 bytes 205 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8076: root refcnt 3 limit 25000 delay 5ms seed 16052148122983393616\n Sent 19894 bytes 205 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8077: root refcnt 3 limit 25000 delay 5ms rate 100Mbit seed 2890731904222279718\n Sent 194067376 bytes 145379 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8078: root refcnt 3 limit 25000 delay 5ms seed 14568562647931733361\n Sent 1683818 bytes 25383 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.109,
+      "error_pct": 0.545
+     }
+    ]
+   }
+  }
+ },
+ "finished": "2026-12-17T15:39:21+00:00",
+ "completed_runs": 42,
+ "planned_runs": 42,
+ "replacement_runs": {
+  "queued": 0,
+  "cap": 9
+ },
+ "qdisc_after": {
+  "snd->rly": "qdisc netem 8075: root refcnt 3 limit 25000 delay 25ms seed 1235726135813119372\n Sent 246095152 bytes 171363 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+  "rly->snd": "qdisc netem 8076: root refcnt 3 limit 25000 delay 25ms seed 16052148122983393616\n Sent 2036111 bytes 23226 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 157b 2p requeues 0\n",
+  "rly->rcv": "qdisc netem 8077: root refcnt 3 limit 25000 delay 25ms rate 100Mbit seed 2890731904222279718\n Sent 438917662 bytes 314771 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+  "rcv->rly": "qdisc netem 8078: root refcnt 3 limit 25000 delay 25ms seed 14568562647931733361\n Sent 8983125 bytes 118737 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+ }
+}

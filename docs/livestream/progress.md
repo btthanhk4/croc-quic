@@ -14,11 +14,14 @@
 | Triển khai relay có live lên `croc-quic.service` (EC2) | xong 16/12 19:22Z, bản cũ giữ ở `/usr/bin/croc.pre-live` |
 | Studio/Player qua relay ở Sydney | đo 17/12 01:15Z: trễ từ lúc đọc khung tới lúc vẽ trung vị 171 ms (LocalSteadyClock) / 251,5 ms (AudioClock); `results.md` mục 6 |
 
+## Đã giải quyết trong đợt tối ưu tốc độ (17/12)
+
+- Vào phòng qua đường xa từng mất khoảng 810 ms (gần 5,6 RTT). Nay viewer gửi lời xin khóa cùng yêu cầu vào relay và relay phát hình ngay khi streamer trả lời (`spec.md` mục 3); số đo ở `results.md` mục 8.
+- Đứt mạng 5 s từng hồi phục chậm hơn đứt 12 s. Nay streamer bỏ kết nối sau 3 s im lặng và nối lại phòng; số đo ở `results.md` mục 8.
+
 ## Còn mở
 
-- Vào phòng qua đường RTT 144 ms mất khoảng 810 ms (gần 5,6 RTT) trước khi có khung đầu tiên; chưa tách thời gian của từng bước bắt tay.
 - Với AudioClock, độ trễ tăng khoảng 57 ms khi laptop khựng lúc mở thêm trình duyệt và không giảm lại; chưa rõ nguyên nhân.
-- Đứt mạng ngắn (5 s) hồi phục chậm hơn đứt dài (≤ 5,3 s so với ≤ 1,3 s); hướng sửa ghi ở `results.md` mục 4.
 - Màn hình, tệp MP4 và camera thật chưa thử (Edge headless không có).
 - Nên thêm `Viewer.RequestKeyframe()` cho trang tải lại; hiện bridge giữ bản sao GOP gần nhất.
 

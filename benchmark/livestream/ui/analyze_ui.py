@@ -23,6 +23,14 @@ def viewer_summary(rows):
     first_page = next((r for r in rows if r["type"] == "page_event" and r.get("event") == "first_frame"), None)
     first_chunk = next((r for r in rows if r["type"] == "page_event" and r.get("event") == "first_chunk"), None)
     first_decoded = next((r for r in rows if r["type"] == "page_event" and r.get("event") == "first_decoded"), None)
+    ready = next((r for r in rows if r["type"] == "player_ready"), None)
+    if ready and first_page:
+        # Time to picture from the start of the Player's decoder warm-up,
+        # which begins as soon as the page has connected to croc. Comparable
+        # across versions: before 17/12 the join waited for the warm-up.
+        out["warmup_ms"] = ready.get("warmup_ms")
+        out["warmup_method"] = ready.get("warmup_method", "encoder")
+        out["picture_after_page_ms"] = first_page["wall_ms"] - (ready["recv_wall_ms"] - ready.get("warmup_ms", 0))
     if start:
         t0 = start["wall_ms"]
         out["join_ms"] = joined["wall_ms"] - t0 if joined else None

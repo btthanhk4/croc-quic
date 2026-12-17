@@ -18,6 +18,7 @@ type requestedChunkQueue struct {
 	workers    sync.WaitGroup
 	compressed bool
 	progress   func(int64, int)
+	requested  []int64 // the ranges as the receiver gave them
 	mu         sync.Mutex
 	ranges     []int64
 	next       int   // index of the current range start in ranges
@@ -29,10 +30,11 @@ type requestedChunkQueue struct {
 }
 
 func newRequestedChunkQueue(ranges []int64, fileSize, chunkSize int64, onDone func()) *requestedChunkQueue {
+	requested := ranges
 	if len(ranges) == 0 {
 		ranges = []int64{chunkSize, 0, int64(utils.ChunkRangesCount(nil, fileSize, chunkSize))}
 	}
-	queue := &requestedChunkQueue{ranges: ranges, next: 1, onDone: onDone}
+	queue := &requestedChunkQueue{requested: requested, ranges: ranges, next: 1, onDone: onDone}
 	// claim hands out exactly total offsets, otherwise onDone would never run
 	for i := 2; i < len(ranges); i += 2 {
 		if ranges[i] > 0 {

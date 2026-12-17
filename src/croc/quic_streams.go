@@ -107,15 +107,12 @@ func (c *Client) configureQUIC() error {
 	if c.Options.ChunkSize != 0 && (c.Options.ChunkSize < MinChunkSize || c.Options.ChunkSize > MaxChunkSize) {
 		return fmt.Errorf("--chunk-size must be between %d and %d bytes", MinChunkSize, MaxChunkSize)
 	}
-	pins, err := quictransport.ParsePins(c.Options.RelayCertSHA256)
-	if err != nil {
-		return err
+	if ahead := c.Options.ahead; ahead != nil && ahead.needs == c.Options.relayConnection() {
+		c.quic = ahead.dialer
+		return nil
 	}
-	c.quic, err = quictransport.NewDialer(quictransport.Trust{
-		CAFile:     c.Options.RelayCACert,
-		Pins:       pins,
-		KeyLogFile: c.Options.TLSKeyLogFile,
-	}, quictransport.DialerOptions{QlogDir: c.Options.QlogDir, ConnPerStream: c.Options.ConnPerStream})
+	var err error
+	c.quic, err = c.Options.newDialer()
 	return err
 }
 
@@ -175,19 +172,21 @@ func (c *Client) setStreamCloseCode(err error) {
 }
 
 // peerEndedTransfer reports whether err says that the other side ended the
-// transfer on purpose: a stream or connection closed with application code
-// 1 (cancelled by user), 2 (authentication failed) or 3 (protocol error),
-// forwarded by the relay. Such an end is final (requirement F-7): croc's
-// reconnect logic must not wait for a peer that has gone. Codes 4-6 (peer
-// left, timeout, internal) may come from a network failure and stay
-// eligible for a reconnect.
+// transfer by itself: a stream or connection closed with application code
+// 1 (cancelled by user), 2 (authentication failed), 3 (protocol error) or
+// 6 (internal), forwarded by the relay. Such an end is final (requirement
+// F-7): croc's reconnect logic must not wait for a peer that has gone. Code 6
+// only comes from a peer that gave up over an error of its own, such as a full
+// disk or a file that changed while it was sent; its message that says so may
+// be lost when it resets the stream. Codes 4 and 5 (peer left, timeout) may
+// come from a network failure and stay eligible for a reconnect.
 func peerEndedTransfer(err error) (quictransport.Code, bool) {
 	var closed *quictransport.ClosedError
 	if !errors.As(err, &closed) || !closed.HasCode || !closed.Remote {
 		return 0, false
 	}
 	switch closed.Code {
-	case quictransport.CodeUserCancel, quictransport.CodeAuthFailed, quictransport.CodeProtocolError:
+	case quictransport.CodeUserCancel, quictransport.CodeAuthFailed, quictransport.CodeProtocolError, quictransport.CodeInternal:
 		return closed.Code, true
 	}
 	return 0, false

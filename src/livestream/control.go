@@ -18,6 +18,8 @@ const (
 	OpResumeRoom   = "resume_room"
 	OpJoined       = "joined"
 	OpJoinReq      = "join_req"
+	OpJoinEarly    = "join_early"
+	OpJoinFor      = "join_for"
 	OpJoinWelcome  = "join_welcome"
 	OpReadyMedia   = "ready_media"
 	OpViewerStats  = "viewer_stats"
@@ -61,6 +63,8 @@ type CreateRoom struct {
 	// ReconnectSecretHash is the hex SHA-256 of the secret that
 	// resume_room reveals.
 	ReconnectSecretHash string `json:"reconnect_secret_hash"`
+	// JoinFor: the streamer answers join_for.
+	JoinFor bool `json:"join_for,omitempty"`
 }
 
 // Challenge asks a returning streamer for a fresh signature (relay).
@@ -74,6 +78,7 @@ type ResumeRoom struct {
 	Base
 	ReconnectSecret string `json:"reconnect_secret"`
 	Nonce           []byte `json:"challenge_nonce_b64"`
+	JoinFor         bool   `json:"join_for,omitempty"` // as in create_room
 }
 
 // Joined gives a viewer its ID. The relay also sends it to the streamer, with
@@ -82,6 +87,9 @@ type Joined struct {
 	Base
 	ViewerID  uint32 `json:"viewer_id"`
 	SessionID string `json:"session_id"`
+	// Early tells a viewer that its join_early, which crosses this message,
+	// is forwarded to the streamer. Without it the viewer sends join_req.
+	Early bool `json:"early,omitempty"`
 }
 
 // JoinReq asks the streamer for the session keys (viewer, signed with the key
@@ -91,6 +99,26 @@ type JoinReq struct {
 	ViewerID  uint32 `json:"viewer_id"`
 	ViewerPub []byte `json:"viewer_pub_b64"`
 	PakeA     []byte `json:"pake_a_b64"`
+}
+
+// JoinEarly is join_req and ready_media in one message, sent together with the
+// relay admission: it saves the viewer two round trips to the relay. The
+// viewer knows neither its ID nor the SessionID yet, so RoomID is the RoomID of
+// the invite code here. (Viewer, signed with the key it announces.)
+type JoinEarly struct {
+	Base
+	ViewerPub        []byte `json:"viewer_pub_b64"`
+	PakeA            []byte `json:"pake_a_b64"`
+	SupportsDatagram bool   `json:"supports_datagram"`
+	PreferredLayer   uint8  `json:"preferred_layer"`
+}
+
+// JoinFor forwards a join_early, as the viewer signed it, with the ID that the
+// relay gave the viewer (relay).
+type JoinFor struct {
+	Base
+	ViewerID uint32 `json:"viewer_id"`
+	Request  []byte `json:"request_b64"`
 }
 
 // JoinWelcome carries the wrapped secrets to one viewer (streamer, signed).

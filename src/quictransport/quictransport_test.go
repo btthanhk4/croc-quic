@@ -628,6 +628,27 @@ func TestUnreachableRelayErrorNamesUDP(t *testing.T) {
 		t.Fatalf("error = %v, want one that names UDP and rules out a TCP fallback", err)
 	}
 
+	// The same holds for a stream that waits for a connection opened ahead.
+	ahead, stop := context.WithCancel(context.Background())
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		_ = d.Connect(ahead, silent.LocalAddr().String(), "127.0.0.1")
+	}()
+	for waiting := false; !waiting; time.Sleep(time.Millisecond) {
+		d.mu.Lock()
+		waiting = len(d.conns) > 0
+		d.mu.Unlock()
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = d.DialStream(ctx, silent.LocalAddr().String(), "127.0.0.1")
+	if err == nil || !strings.Contains(err.Error(), "UDP") || !strings.Contains(err.Error(), "does not fall back to TCP") {
+		t.Fatalf("error while the connection opens = %v, want one that names UDP and rules out a TCP fallback", err)
+	}
+	stop()
+	<-opened
+
 	if testing.Short() {
 		t.Skip("the handshake timeout check takes HandshakeIdleTimeout")
 	}
@@ -786,5 +807,46 @@ func TestCodeFromError(t *testing.T) {
 	}
 	if CodeAuthFailed.String() != "authentication failed" || Code(99).String() != "unknown" {
 		t.Error("unexpected code names")
+	}
+}
+
+// TestInitialReceiveWindows: only a client of a file transfer opens large
+// windows at once. At the relay they would multiply with the clients.
+func TestInitialReceiveWindows(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		conf *quic.Config
+		want uint64
+	}{
+		{"client", ClientConfig(), ClientInitialReceiveWindow},
+		{"live client", LiveClientConfig(), InitialConnectionReceiveWindow},
+		{"relay", RelayConfig(), InitialConnectionReceiveWindow},
+		{"live relay", LiveRelayConfig(), InitialConnectionReceiveWindow},
+	} {
+		if tc.conf.InitialStreamReceiveWindow != tc.want || tc.conf.InitialConnectionReceiveWindow != tc.want {
+			t.Errorf("%s: initial windows %d and %d, want %d", tc.name,
+				tc.conf.InitialStreamReceiveWindow, tc.conf.InitialConnectionReceiveWindow, tc.want)
+		}
+	}
+}
+
+func TestCongestionFlows(t *testing.T) {
+	t.Setenv(CongestionFlowsEnv, "")
+	if c := ClientConfig().CongestionFlows; c != CongestionFlows {
+		t.Fatalf("client emulates %d flows, want %d", c, CongestionFlows)
+	}
+	if c := LiveRelayConfig().CongestionFlows; c != CongestionFlows {
+		t.Fatalf("live relay emulates %d flows, want %d", c, CongestionFlows)
+	}
+	if c := LiveClientConfig().CongestionFlows; c != 1 {
+		t.Fatalf("live client emulates %d flows, want 1", c)
+	}
+	t.Setenv(CongestionFlowsEnv, "1")
+	if c := RelayConfig().CongestionFlows; c != 1 {
+		t.Fatalf("override ignored: %d", c)
+	}
+	t.Setenv(CongestionFlowsEnv, "99")
+	if c := RelayConfig().CongestionFlows; c != CongestionFlows {
+		t.Fatalf("out-of-range override accepted: %d", c)
 	}
 }

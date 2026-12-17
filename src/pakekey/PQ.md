@@ -13,18 +13,28 @@ SSH sharing, encrypted storage, and local address discovery retain their existin
 protocols. A local discovery exchange does not establish the transfer traffic key.
 
 In auto mode the receiver sends a compatible v2 SPAKE2 offer with feature
-`pake-pq-v3`. A capable sender replies with `pake-select`, `v=3`, and the fixed
-suite in `m`; all other fields are empty. The receiver discards its unused
-SPAKE2 state and initiates PQ with a fresh nonce. Peers without the feature
-continue v2 directly. An explicitly PQ receiver starts v3 directly, and an
-explicitly PQ sender rejects offers without PQ support.
+`pake-pq-v3`, and carries PQ frame 1 inside it as a nested message in field `x`.
+A capable sender that finds `x` selects PQ by answering with PQ frame 2; the
+receiver then discards its SPAKE2 state. A sender that answers with v2 selects
+SPAKE2, and the receiver destroys its PQ state. Each side completes one exchange
+at most, so a run still gives an attacker one guess at the password. Peers that
+do not know `x` ignore it.
+
+Older senders ask for PQ with `pake-select`, `v=3`, and the fixed suite in `m`;
+all other fields are empty. The receiver discards its unused SPAKE2 state and
+sends the same PQ frame 1 by itself. The same happens when somebody on the path
+removes `x`, one round trip later; changing `x` makes the transcripts differ and
+the exchange fail. Peers without the feature continue v2 directly. An explicitly
+PQ receiver starts v3 directly, and an explicitly PQ sender rejects offers
+without PQ support.
 
 The initial offer and fixed selection are bound into PQ frame 1 using feature
 `pq-upgrade-` plus unpadded base64url of
 `SHA256(frame("croc/pq/upgrade/v3", offer.transcript(), selection))`.
 Here `offer.transcript()` uses the setup-frame encoding described below, with
 v2, step 0, an empty suite, the curve bytes as nonce, and the original PAKE
-payload and ordered features. `selection` is
+payload and ordered features; `x` does not enter it, so both ways of selecting PQ
+give the same binding. `selection` is
 `frame("pake-select", 3, suite)`. The sender verifies this binding before
 responding to PQ frame 1. Invalid/repeated selections and any failure after
 selecting PQ terminate the exchange; they never retry SPAKE2. Auto permits

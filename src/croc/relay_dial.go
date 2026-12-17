@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
+	"github.com/schollz/croc/v11/src/message"
 	"github.com/schollz/croc/v11/src/tcp"
 )
 
@@ -29,14 +30,33 @@ type relayControlResult struct {
 	capability         string
 	probeAuthenticated bool
 	localIPs           []string
+	// earlySent: the relay has taken the early frames given to the dial.
+	earlySent bool
+}
+
+// earlyReceiverFrames returns the frames that the receiver sends right behind
+// its relay admission: croc's header and the first PAKE message.
+func (c *Client) earlyReceiverFrames() ([][]byte, error) {
+	first, err := c.preparePeerPake()
+	if err != nil {
+		return nil, err
+	}
+	frame, err := message.Encode(nil, first)
+	if err != nil {
+		return nil, err
+	}
+	return [][]byte{handshakeRequest, frame}, nil
 }
 
 // Compatibility lookups are sequential: different public hostnames can point
 // to the same relay, and simultaneous room joins could pair two receivers with
 // one another. A QUIC/relay handshake alone never selects a candidate.
-func (c *Client) connectReceiverPublicRelayControl(ctx context.Context, addresses ...string) (relayControlResult, error) {
+//
+// early are frames for the sender. With a single relay they go out with the
+// admission; a lookup over several relays must find the sender's first.
+func (c *Client) connectReceiverPublicRelayControl(ctx context.Context, early [][]byte, addresses ...string) (relayControlResult, error) {
 	if len(c.Options.RelayCandidates) == 0 || c.Options.IP != "" || c.Options.OnlyLocal {
-		return c.connectRelayControlContext(ctx, addresses...)
+		return c.connectRelayControlEarly(ctx, early, addresses...)
 	}
 	var failures []error
 	for _, address := range c.Options.RelayCandidates {
@@ -144,12 +164,31 @@ func (c *Client) connectRelayControl(addresses ...string) (relayControlResult, e
 }
 
 func (c *Client) connectRelayControlContext(ctx context.Context, addresses ...string) (relayControlResult, error) {
+	return c.connectRelayControlEarly(ctx, nil, addresses...)
+}
+
+// connectRelayControlEarly joins the control room and, on a relay that admits
+// clients directly, sends the early frames in the same flight. The relay reads
+// them only once the room has both peers. earlySent tells whether it did.
+func (c *Client) connectRelayControlEarly(ctx context.Context, early [][]byte, addresses ...string) (relayControlResult, error) {
 	connection, address, err := raceRelayTCP(ctx, addresses, 5*time.Second, relayHappyEyeballsDelay)
 	if err != nil {
 		return relayControlResult{}, err
 	}
 	stopClose := context.AfterFunc(ctx, connection.Close)
-	banner, externalIP, capability, err := tcp.HandshakeTCPServerCapability(connection, c.Options.RelayPassword, c.Options.RoomName)
+	banner, externalIP, capability, earlySent, err := tcp.HandshakeTCPServerEarly(connection, c.Options.RelayPassword, c.Options.RoomName, early)
+	if errors.Is(err, tcp.ErrDirectAdmissionUnsupported) && ctx.Err() == nil {
+		// An older relay: once more with the PAKE handshake.
+		stopClose()
+		connection.Close()
+		if connection, address, err = raceRelayTCP(ctx, []string{address}, 5*time.Second, relayHappyEyeballsDelay); err != nil {
+			return relayControlResult{}, err
+		}
+		stopClose = context.AfterFunc(ctx, connection.Close)
+		banner, externalIP, capability, err = tcp.HandshakeTCPServerLegacy(connection, c.Options.RelayPassword, c.Options.RoomName)
+		// Whatever followed the refused request is lost with its stream.
+		earlySent = false
+	}
 	closeStopped := stopClose()
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		connection.Close()
@@ -169,5 +208,6 @@ func (c *Client) connectRelayControlContext(ctx context.Context, addresses ...st
 		banner:     banner,
 		externalIP: externalIP,
 		capability: capability,
+		earlySent:  earlySent,
 	}, nil
 }

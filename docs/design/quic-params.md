@@ -28,17 +28,38 @@ BDP = băng thông × RTT, tính bằng byte (1 Mbit/s = 125 000 byte/s):
 | `HandshakeIdleTimeout` | 5 s | 5 s | quic-go hủy bắt tay sau 2 × giá trị này, nên relay không tới được thì báo lỗi trong 10 s. QO-2 cho phép tối đa 15 s. |
 | `MaxIdleTimeout` | 30 s | 30 s | Đủ dài cho room chờ (relay gửi keep-alive ứng dụng mỗi giây, client gửi PING QUIC mỗi 10 s), đủ ngắn để một peer chết bị phát hiện trong nửa phút. |
 | `KeepAlivePeriod` (client) | 10 s | tắt | Giữ kết nối và ánh xạ NAT khi client chờ trong room. 10 s < `MaxIdleTimeout`/2, và dưới timeout UDP của NAT thông thường (≥ 30 s). |
-| `InitialStreamReceiveWindow` | 512 KiB | 512 KiB | ≥ BDP của điểm mặc định (250 kB), nên điểm mặc định không phải chờ quic-go tăng cửa sổ. |
+| `InitialStreamReceiveWindow` | client truyền tệp: 9 MiB; relay và livestream: 512 KiB | 512 KiB | Relay: ≥ BDP của điểm mặc định (250 kB), nên điểm mặc định không phải chờ quic-go tăng cửa sổ. Client: xem đoạn dưới bảng. |
 | `MaxStreamReceiveWindow` | 16 MiB | 6 MB | ≥ 12,5 MB (1 Gbit/s × 100 ms): với `--streams 1`, một stream vẫn tự lấp đầy đường truyền lớn nhất. Mặc định 6 MB chỉ đủ cho 1 Gbit/s × 48 ms. |
-| `InitialConnectionReceiveWindow` | 512 KiB | 512 KiB | Như cửa sổ stream. |
+| `InitialConnectionReceiveWindow` | như trên | 512 KiB | Như cửa sổ stream. |
 | `MaxConnectionReceiveWindow` | 32 MiB | 15 MB | Cửa sổ kết nối chặn tổng mọi stream. 32 MiB ≈ 2,7 × 12,5 MB: nhiều stream cùng lúc vẫn không bị cửa sổ kết nối giới hạn trên đường lớn nhất. |
 | `MaxIncomingStreams` (relay) | 66 | 100 | 1 control + 32 data, nhân đôi cho lần kết nối lại chồng lên stream cũ. Giá trị nhỏ hơn mặc định để chặn một client mở vô hạn stream (S-8). |
 | `MaxIncomingStreams` (client) | −1 (không nhận) | 100 | Relay không bao giờ mở stream về client. |
 | `MaxIncomingUniStreams` | −1 cả hai phía | 100 | croc-quic không dùng stream một chiều (xem `protocol.md` mục 8, D3). |
 | Kích thước gói | quic-go: bắt đầu 1280 byte, DPLPMTUD (RFC 8899) tìm MTU | như vậy | veth của lab có MTU 1500. Giữ PMTUD bật vì nó là hành vi mặc định trên đường thật. |
-| Điều khiển tắc nghẽn | Reno của quic-go (β = 0,7, cửa sổ khởi đầu 32 gói, HyStart, pacing) | Reno | quic-go v0.66.0 chỉ có Reno (`internal/congestion/reno_sender.go`). Phía TCP dùng CUBIC mặc định của Linux. Hai bên vì vậy khác thuật toán; báo cáo phải tính đến điều này khi so goodput dưới mất gói (H3). |
-| GSO | tắt trong lab (`QUIC_GO_DISABLE_GSO=true`), trừ điểm `gso-on` của E7 | bật nếu kernel hỗ trợ | Giữ một biến số cố định; E7 đo riêng tác động CPU của GSO. |
+| Điều khiển tắc nghẽn | Reno của quic-go đã vá: giả lập 4 luồng khi truyền tệp, bỏ qua mất gói ngẫu nhiên, cửa sổ đầu theo RTT (đoạn dưới bảng) | Reno (β = 0,7, cửa sổ đầu 32 gói, HyStart, pacing) | quic-go v0.66.0 chỉ có Reno (`internal/congestion/reno_sender.go`). Phía TCP dùng CUBIC mặc định của Linux. Hai bên vì vậy khác thuật toán; báo cáo phải tính đến điều này khi so goodput dưới mất gói (H3). |
+| Hàng đợi gói đã nhận của mỗi kết nối | 2.048 gói (vá) | 256 gói | 256 gói là 3 ms ở 1 Gbit/s, ngắn hơn một lần dọn rác hay một lần ghi đĩa chậm. Gói không vừa bị bỏ và phải gửi lại. |
+| Đọc và gửi theo lô (Linux, vá) | UDP_GRO; lô GSO 45 gói; tối đa 128 gói mỗi vòng | không GRO; lô 14 gói; 32 gói | Giảm số lời gọi hệ thống và số vòng lặp, tức CPU ở 1 Gbit/s. Không đổi gì trên đường truyền. |
+| GSO | tắt trong lab (`QUIC_GO_DISABLE_GSO=true`), trừ điểm `gso-on` của E7 | bật nếu kernel hỗ trợ | Giữ một biến số cố định; E7 đo riêng tác động CPU của GSO. Ở các batch trước 17/12, relay vẫn bật GSO (`results/invalid/README.md`). |
 | Bộ đệm socket UDP | quic-go xin 7 MiB; lab nâng `net.core.rmem_max`/`wmem_max` lên 16 MiB cho cả hai hệ thống | — | Không có trần này, quic-go chỉ nhận được bộ đệm mặc định (~208 KiB) và làm rơi gói ở 1 Gbit/s. |
+
+**Điều khiển tắc nghẽn (lệch D9).** D9 yêu cầu không sửa thuật toán. Ba chỗ dưới đây sửa Reno của quic-go, mỗi chỗ xử lý một điểm chậm đã đo được; mã ở `third_party/quic-go/internal/congestion` và `internal/ackhandler/congestion_croc.go`.
+
+1. *Bốn luồng trên một kết nối* (`Config.CongestionFlows`). croc v11 gửi trên 4 kết nối TCP, mỗi kết nối một cửa sổ. Relay và client truyền tệp vì vậy dùng phép cộng và nhân của 4 luồng Reno; livestream dùng 1 luồng.
+2. *Bỏ qua mất gói ngẫu nhiên* (`Config.TolerateRandomLoss`, `loss_gate.go`). Reno coi mọi gói mất là tắc nghẽn. Khi nút nghẽn đầy thì hàng đợi ở đó cũng đầy và RTT tăng theo, nên một gói mất lúc RTT không tăng nhiều khả năng hỏng trên đường. Cửa sổ giữ nguyên nếu đủ hai điều kiện:
+   - RTT nhỏ nhất của vòng vượt RTT nhỏ nhất của kết nối không quá một ngưỡng: một phần tám RTT, kẹp trong 2–16 ms, hoặc nửa hàng đợi lớn nhất đã thấy lúc mất gói;
+   - tỉ lệ mất không quá 10 %, tính trên ít nhất 100 gói. Đường có bộ điều tiết (policer) hoặc bộ đệm rất nông làm rơi gói mà không tăng RTT; mức trần này buộc kết nối giảm tốc.
+
+   Mọi trường hợp khác giảm cửa sổ như Reno. `CROC_LOSS_GATE=0` tắt quy tắc này (chỉ dùng cho thí nghiệm).
+3. *Cửa sổ đầu theo RTT* (`initial_window.go`). 32 gói mỗi vòng trên đường 145 ms chỉ là 2,3 Mbit/s, nên tệp nhỏ mất nhiều vòng slow start. Sau mẫu RTT đầu tiên, cửa sổ đầu là lượng dữ liệu của 10 Mbit/s trong một RTT, kẹp trong 32–256 gói, chỉ khi truyền tệp. RFC 9002 §7.2 khuyến nghị (SHOULD) tối đa 10 gói; quic-go vốn đã dùng 32. Pacing vẫn dàn đều các gói này trong một RTT.
+
+BBR cũng được thử và cho tốc độ tương đương dưới mất gói. Nó bị loại vì phức tạp hơn nhiều và lấy phần băng thông khác hẳn Reno khi đi chung đường với luồng khác (`docs/speed-1712.md`).
+
+**Cửa sổ đầu 9 MiB ở client.** Sender gửi tối đa 8 MiB đầu tiên mà không chờ người nhận trả lời câu hỏi có nhận tệp hay không (`protocol.md` §4.2). Phần dữ liệu này nằm trong cửa sổ nhận của client tới khi có câu trả lời. Cửa sổ nhỏ hơn gây ra hai việc:
+
+- Phần không vừa nằm lại ở relay, nên sau câu trả lời vẫn phải chờ ít nhất một vòng. Đo bằng `lat.py` (RTT 290 ms, không giới hạn băng thông, trả lời sau 1,5 s, n = 5, trung vị từ lúc trả lời tới lúc tệp được xác minh): tệp 1 MiB cần 205 ms với cửa sổ 512 KiB và 2 ms với cửa sổ 4 MiB.
+- Mọi stream của một kết nối dùng chung cửa sổ kết nối. Dữ liệu chưa ai đọc chiếm cửa sổ này và làm chậm danh sách tệp trên control stream. Vì vậy cửa sổ phải lớn hơn phần gửi sớm ít nhất 1 MiB; `src/croc/pipeline.go` kiểm tra điều đó khi biên dịch.
+
+Cửa sổ chỉ là giới hạn, quic-go không cấp phát trước: client tốn tối đa 8 MiB bộ nhớ, và chỉ khi người dùng chưa trả lời. Relay giữ 512 KiB để bộ nhớ mỗi client không tăng.
 
 ## 3. Tham số của ứng dụng
 
@@ -112,7 +133,7 @@ Lượt chậm nhất (86,6 Mbit/s) có 253 mẫu luồng của receiver ở tr�
 
 Lượt 91,2 Mbit/s khác: trong 628 ms mọi tiến trình cùng chờ đĩa (PSI `io.full`), và stack dừng ở journal của ext4 (`do_get_write_access`). Tức là đĩa ảo VHDX của WSL bị khựng.
 
-Hai hệ thống ghi tệp giống nhau. Mỗi luồng nhận gọi `WriteAt` lên cùng một tệp, ngoài khóa trạng thái: `croc-v11.7.2/src/croc/croc.go:3892-3897` và `src/croc/croc.go:3597-3602` của croc-quic. Vì vậy hiện tượng này có thể xảy ra với cả hai. Hai lần đo trên không cho thấy dấu hiệu relay suy giảm khi chạy lâu: CPU của relay gần như bằng nhau. Chênh 4/24 so với 0/24 chỉ đạt p ≈ 0,055 (kiểm định Fisher một phía), chưa đủ để quy cho cách chạy relay.
+Hai hệ thống ghi tệp giống nhau. Mỗi luồng nhận gọi `WriteAt` lên cùng một tệp, ngoài khóa trạng thái: `croc-v11.7.2/src/croc/croc.go:3892-3897` và `src/croc/croc.go:3815-3820` của croc-quic. Vì vậy hiện tượng này có thể xảy ra với cả hai. Hai lần đo trên không cho thấy dấu hiệu relay suy giảm khi chạy lâu: CPU của relay gần như bằng nhau. Chênh 4/24 so với 0/24 chỉ đạt p ≈ 0,055 (kiểm định Fisher một phía), chưa đủ để quy cho cách chạy relay.
 
 Lab không sửa lỗi này. Thay vào đó:
 
@@ -153,9 +174,9 @@ Số liệu lấy từ `benchmark/results/processed/<EXP>/summary.md` của các
 
 Cả ba đều khác biệt. Quyết định: giữ mặc định của quic-go, tức GSO bật khi kernel hỗ trợ. Lab chỉ tắt GSO để cố định một biến số.
 
-**Số stream (E5, batch `20261214-160054`).** Tệp 20 MiB, RTT 20 ms.
-- Không mất gói: N = 1…32 cho goodput 94,6–94,8 Mbit/s. N = 4 tốn 37,4 CPU-giây/GiB, N = 1 tốn 43,0.
-- Mất gói 1%: N stream trong một kết nối không tăng goodput (30,4–35,1 Mbit/s), vì mọi stream chung một cwnd. N kết nối thì có tăng: 93,5 Mbit/s ở N = 4.
+**Số stream (E5, batch `20261217-131137`).** Tệp 20 MiB, RTT 20 ms.
+- Không mất gói: N = 1…32 cho goodput 94,7 Mbit/s và 73,5–75,9 CPU-giây/GiB.
+- Mất gói 1%: N stream trong một kết nối không tăng goodput (18,0–19,1 Mbit/s), vì mọi stream chung một cwnd. N kết nối thì có tăng: 73,5 Mbit/s ở N = 4, 90,7 ở N = 8.
 - Quyết định: giữ `--streams` 4 làm mặc định.
 
 **Flow control (E2, batch `20261214-153129`).** Ở RTT 300 ms, 100 Mbit/s (BDP 3,75 MB), croc-quic đạt 88,3 Mbit/s, trong khi iperf3 TCP trên cùng đường đạt 66,7 Mbit/s. Cửa sổ 512 KiB → 16 MiB mỗi stream không phải nút cổ chai.
@@ -168,5 +189,5 @@ Cả ba đều khác biệt. Quyết định: giữ mặc định của quic-go,
 | AES-GCM | 13% | 20% |
 | đóng gói QUIC (cộng dồn) | — | 39% |
 
-Ở receiver, phần syscall là `recvmsg` cho từng gói, vì quic-go không dùng GRO khi nhận. Tổng CPU của receiver croc TCP chỉ bằng 23% receiver croc-quic.
+Ở receiver, phần syscall chủ yếu là nhận gói: quic-go không dùng GRO, nên kernel đưa từng gói lên ứng dụng (mỗi lần `recvmmsg` tối đa 8 gói). Bản hiện tại đã bật GRO (mục 2). Tổng CPU của receiver croc TCP chỉ bằng 23% receiver croc-quic.
 

@@ -1,0 +1,11 @@
+gofmt rc=0 seconds=0
+vet rc=0 seconds=4
+staticcheck rc=0 seconds=5
+build rc=0 seconds=1
+test rc=0 seconds=117
+race rc=1 seconds=215
+data_races=0
+/home/thanhbt/ci-src/benchmark/results/ci/20261217-160731/race.log:--- FAIL: TestLiveTenViewers (5.22s)
+/home/thanhbt/ci-src/benchmark/results/ci/20261217-160731/race.log:FAIL
+/home/thanhbt/ci-src/benchmark/results/ci/20261217-160731/race.log:FAIL	github.com/schollz/croc/v11/src/livestream	34.618s
+/home/thanhbt/ci-src/benchmark/results/ci/20261217-160731/race.log:FAIL

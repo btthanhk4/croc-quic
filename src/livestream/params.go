@@ -99,6 +99,19 @@ const (
 	JoinTimeout = 15 * time.Second
 	// StatsPeriod is the interval of viewer_stats.
 	StatsPeriod = time.Second
+	// HostStallTimeout: a streamer that has heard nothing from the relay for
+	// this long (no pong, no viewer_stats, which come every StatsPeriod)
+	// gives up the connection and resumes the room on a new one, instead of
+	// waiting for the QUIC idle timeout. A short outage otherwise ended on a
+	// connection whose retransmission timer had backed off for seconds.
+	HostStallTimeout = 3 * time.Second
+	// ResumeDialStep bounds the first dial of a resume attempt; each attempt
+	// gets one more step, up to ResumeDialMax. Short dials notice a network
+	// that came back without waiting for a backed-off handshake timer.
+	ResumeDialStep = 1500 * time.Millisecond
+	ResumeDialMax  = 5 * time.Second
+	// JoinDialTimeout bounds the dial of a new streamer or viewer.
+	JoinDialTimeout = 15 * time.Second
 
 	// Defaults of --max-viewers-per-room and --live-max-join-rate.
 	DefaultMaxViewersPerRoom = 1000

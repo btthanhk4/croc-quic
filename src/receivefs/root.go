@@ -111,6 +111,20 @@ func (r *Root) MkdirAll(name string, perm fs.FileMode) error {
 	return r.root.MkdirAll(clean, perm.Perm())
 }
 
+// OpenDir opens dir, or the root itself for ".", as a root of its own. Creating
+// many files in one directory through it resolves the path once instead of
+// once per file. The caller closes it.
+func (r *Root) OpenDir(dir string) (*os.Root, error) {
+	clean, err := native(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	if err = r.RejectSymlinkPath(dir); err != nil {
+		return nil, err
+	}
+	return r.root.OpenRoot(clean)
+}
+
 func (r *Root) Remove(name string) error {
 	clean, err := native(name, false)
 	if err != nil {

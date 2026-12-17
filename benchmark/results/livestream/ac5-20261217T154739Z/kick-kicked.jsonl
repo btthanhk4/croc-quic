@@ -1,0 +1,39 @@
+{"event":"joined","join_ms":41,"t":"2026-12-17T15:50:07.779Z","viewer":1}
+{"event":"second","fps":37,"high":37,"jitter_ms":40,"lat_p50_ms":11.798,"lat_p95_ms":202.577,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:08.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.624,"lat_p95_ms":12.086,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:09.779Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.553,"lat_p95_ms":12.052,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:10.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.814,"lat_p95_ms":12.496,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:11.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.649,"lat_p95_ms":11.97,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:12.779Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.554,"lat_p95_ms":12.36,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:13.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.595,"lat_p95_ms":12.117,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:14.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.477,"lat_p95_ms":12.033,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T15:50:15.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.542,"lat_p95_ms":12.444,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T15:50:16.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.629,"lat_p95_ms":12.225,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T15:50:17.779Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.677,"lat_p95_ms":12.38,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:18.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.657,"lat_p95_ms":12.251,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:19.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.784,"lat_p95_ms":12.176,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:20.780Z","viewer":1}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.778,"lat_p95_ms":12.134,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T15:50:21.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:22.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:23.779Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:24.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:25.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:26.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:27.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:28.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:29.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:30.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:31.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:32.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:33.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:34.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:35.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:36.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:37.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:38.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:39.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:40.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:41.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:42.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:43.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:44.780Z","viewer":1}
+{"err":"live session closed: kicked by the streamer (code 1)","event":"ended","t":"2026-12-17T15:50:45.779Z","viewer":1}

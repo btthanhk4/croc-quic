@@ -66,6 +66,10 @@ METRICS = {
     "t_pake_ms": ("ms", "lower", True),
     "t_first_byte_ms": ("ms", "lower", True),
     "t_data_ms": ("ms", "lower", True),
+    "t_sender_exit_ms": ("ms", "lower", True),
+    "t_receiver_exit_ms": ("ms", "lower", True),
+    "t_command_ms": ("ms", "lower", True),
+    "t_command_exit_ms": ("ms", "lower", True),
     "sender_wall_s": ("s", "lower", True),
     "chunk_wait_p50_ms": ("ms", "lower", True),
     "chunk_wait_p95_ms": ("ms", "lower", True),
@@ -95,6 +99,7 @@ METRICS = {
 CPU_BOUND_PCT = 90.0
 # Metrics compared between systems/points (the rest are only summarised).
 COMPARED = ["t_total_ms", "t_setup_ms", "t_transport_ms", "t_pake_ms", "t_first_byte_ms", "t_data_ms",
+            "t_sender_exit_ms", "t_receiver_exit_ms", "t_command_ms", "t_command_exit_ms",
             "goodput_data_mbit", "goodput_total_mbit", "cpu_s_per_gib_total", "cpu_s_per_gib_relay",
             "peak_rss_mib_receiver", "chunk_wait_p95_ms", "wire_overhead_pct"]
 
@@ -107,6 +112,17 @@ COMPARISONS = {
            "point_pairs": [("N1-loss1", "N4-loss1"), ("N1-loss0", "N4-loss0")]},
     "E6": {"systems": [], "points": {"reference": "chunk32KiB"}},
     "E7": {"systems": [("baseline", "quic")], "points": {"reference": "gso-off"}},
+    # Speed changes of 17/12: quic-reno is croc-quic before them.
+    "OPT1": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
+    "OPT2": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
+    # Third round: quic-first is croc-quic as in E1 to E8, quic-prev the state after the second round.
+    "OPT4": {"systems": [("quic-first", "quic"), ("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT5": {"systems": [("quic-prev", "quic"), ("quic-first", "quic"), ("baseline", "quic"), ("quic-first", "quic-prev"),
+                         ("baseline", "quic-prev"), ("baseline", "quic-first")]},
+    "OPT6": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT7": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT8": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT10": {"systems": [("quic-prev", "quic")]},
 }
 DEFAULT_COMPARISONS = {"systems": [("baseline", "quic")]}
 
@@ -637,6 +653,20 @@ def markdown(s):
                      else "có" if busy["median"] >= CPU_BOUND_PCT else "không")
             lines.append(f"| {c['label']} | {c['system']} | {fmt(busy['median'])} | {fmt(busy['max'])} | "
                          f"{fmt(iowait.get('median'))} | {fmt(steal.get('max'), 2)} | {bound} |")
+        lines.append("")
+    lossy = [(c, float(c["point"]["loss_pct"])) for c in s["cells"] if (c.get("point") or {}).get("loss_pct")
+             and (c["stats"].get("netem_drop_pct") or {}).get("n")]
+    if lossy:
+        lines += ["**Mất gói thật sự trong lượt đo** (bộ đếm của netem trên relay → receiver: số lần rơi trên số gói). "
+                  "So sánh hai hệ thống chỉ công bằng khi tỉ lệ này bằng tỉ lệ cấu hình ở cả hai; tỉ lệ thấp hơn hẳn nghĩa là "
+                  "netem làm rơi cả lô gói như một gói (`benchmark/harness/lab.py`, `set_offload`).", "",
+                  "| Điểm | Hệ thống | cấu hình (%) | đo được, trung vị (%) | nhỏ nhất–lớn nhất (%) | đạt (lệch ≤ 25%) |",
+                  "|---|---|---|---|---|---|"]
+        for c, loss in lossy:
+            got = c["stats"]["netem_drop_pct"]
+            lines.append(f"| {c['label']} | {c['system']} | {loss:g} | {fmt(got['median'], 3)} | "
+                         f"{fmt(got['min'], 3)}–{fmt(got['max'], 3)} | "
+                         f"{'có' if abs(got['median'] / loss - 1) <= 0.25 else '**không**'} |")
         lines.append("")
     flagged = [(c["label"], c["system"], f) for c in s["cells"] for f in c.get("clock_flagged", [])]
     if flagged:

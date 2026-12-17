@@ -134,7 +134,9 @@ func StartPQ(password []byte, purpose, room string, features []string) (*PQIniti
 	if err != nil {
 		return nil, PQFrame{}, err
 	}
+	pqpakeMu.Lock()
 	state, payload, err := pqpake.CPaceOQUAKEP384MLKEM1024.Start(password, context, nil)
+	pqpakeMu.Unlock()
 	if err != nil {
 		return nil, PQFrame{}, err
 	}
@@ -146,6 +148,13 @@ func StartPQ(password []byte, purpose, room string, features []string) (*PQIniti
 	return &PQInitiator{state: state, purpose: purpose, room: room, first: first.clone()}, first, nil
 }
 
+// pqpakeMu serialises the calls into pqpake. Its Kemeleon encoding divides
+// by a package-level saferith.Modulus, and that division writes to shared
+// memory: two PAKEs at once in one process (concurrent sessions in a test,
+// TestAC6TenConcurrentSessionsSucceed) raced. Each call takes milliseconds
+// and a croc process runs one or two per session.
+var pqpakeMu sync.Mutex
+
 // RespondPQ accepts frame 1 and returns sender setup frame 2.
 func RespondPQ(password []byte, purpose, room string, first PQFrame, features []string) (*PQResponder, PQFrame, error) {
 	if err := first.validate(1); err != nil {
@@ -156,7 +165,9 @@ func RespondPQ(password []byte, purpose, room string, first PQFrame, features []
 	if err != nil {
 		return nil, PQFrame{}, err
 	}
+	pqpakeMu.Lock()
 	state, payload, err := pqpake.CPaceOQUAKEP384MLKEM1024.Respond(password, context, nil, first.Payload)
+	pqpakeMu.Unlock()
 	if err != nil {
 		return nil, PQFrame{}, err
 	}
@@ -186,7 +197,9 @@ func (s *PQInitiator) Finish(second PQFrame) (PQFrame, Keys, error) {
 	if !bytes.Equal(s.first.Nonce, second.Nonce) {
 		return PQFrame{}, Keys{}, errors.New("PQ session nonce changed")
 	}
+	pqpakeMu.Lock()
 	result, payload, err := state.Finish(second.Payload)
+	pqpakeMu.Unlock()
 	if err != nil {
 		return PQFrame{}, Keys{}, err
 	}
@@ -213,7 +226,9 @@ func (s *PQResponder) Finish(third PQFrame) (Keys, error) {
 	if !bytes.Equal(s.frames[0].Nonce, third.Nonce) {
 		return Keys{}, errors.New("PQ session nonce changed")
 	}
+	pqpakeMu.Lock()
 	result, err := state.Finish(third.Payload)
+	pqpakeMu.Unlock()
 	if err != nil {
 		return Keys{}, err
 	}

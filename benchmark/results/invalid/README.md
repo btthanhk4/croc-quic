@@ -14,6 +14,9 @@ Các batch dưới đây nằm ở đây, ngoài `results/raw/`. Vì vậy `anal
 | `E6-20261214-110425-standby` | 72 (12 warm-up, 60 đo), đều thành công (11:05:49–12:07:13Z) | baseline `407f93d587a6`, quic `262386178f6b` | máy Windows vào Modern Standby rồi chạy pin giữa batch (mục *Modern Standby và chạy pin*). 11 lượt đo cuối (61–71) chạy ngay trước, trong hoặc sau sự cố; bỏ chúng thì nhiều ô còn dưới 10 lượt đo, nên E6 được chạy lại cả batch |
 | `E2-20261214-120743-standby` | 15, đều là warm-up (12:09:24–12:12:26Z) | như trên | 7 lượt đầu chạy khi giới hạn ghi đĩa đã bị `condor_master` ghi đè (đặt lại lúc 12:10:51Z); chiến dịch dừng lúc 12:12:33Z để sửa harness |
 | `AC-6-lab-20261214T133218Z-host-memory` | 1 lượt truyền 5 GiB của `AC-6-lab` (13:32:41–13:42:41Z), chưa xong | baseline `407f93d587a6`, quic `53e5fc6e301b` | máy ảo WSL dừng khi máy Windows hết bộ nhớ commit (mục *Bộ nhớ của máy Windows*) |
+| `E3-20261214-162545-gso-loss` | 216 (36 warm-up, 180 đo), đều thành công | baseline `407f93d587a6`, quic `53e5fc6e301b` | netem bỏ gói theo khối, nên mỗi hệ thống gặp một tỉ lệ mất gói khác nhau (mục *Mất gói theo khối*) |
+| `E5-20261214-160054-gso-loss` | 384 (64 warm-up, 320 đo), đều thành công | như trên | như trên |
+| `OPT1-20261217-024207-gso-loss` | 252 (42 warm-up, 210 đo), đều thành công | baseline `407f93d587a6`, quic `2f547f108655` | như trên; thí nghiệm này được thay bằng OPT5 |
 
 Dấu hiệu ở batch thứ hai, trong `batch.json` (`verification`):
 
@@ -131,3 +134,25 @@ Page cache chiếm commit của Windows chừng nào máy ảo còn giữ nó, v
 - Trong WSL2, trước mỗi lượt `bench.py` và trước mỗi lần truyền của `acceptance.py`, harness xả page cache (`lab.drop_page_cache`: `sync`, rồi `vm.drop_caches = 1`). Lượng page cache trước và sau được ghi vào trường `page_cache_drop` của lượt. Trên máy Linux thật thì không xả, vì ở đó page cache là bộ nhớ của chính máy, và xả thì mỗi lượt phải đọc dữ liệu từ đĩa, khiến đĩa thành một phần của phép đo. Khi đó `page_cache_drop` là null.
 - Khi tạo và khi băm tệp dữ liệu, cứ mỗi 256 MiB `bench.py` lại bỏ các trang của tệp khỏi page cache (`bench.evict`, `posix_fadvise(POSIX_FADV_DONTNEED)`). `acceptance.py` băm bằng cùng hàm này.
 - Lab và chiến dịch chuyển sang một máy Linux trên AWS (`docs/progress.md`, mục P7). Hai thay đổi trên chưa chạy được trên laptop, vì ổ gốc của WSL đã ở chế độ chỉ đọc. Chúng được chạy thử trên máy mới trước khi `AC-6-lab` chạy lại.
+
+## Mất gói theo khối (E3, E5 ngày 14/12 và OPT1)
+
+**Nguyên nhân.** Kernel chuyển nhiều gói UDP hoặc nhiều segment TCP trong một khối (GSO) và chỉ tách khối sau qdisc, tức sau netem. netem bốc thăm một lần cho cả khối và đếm một lần rơi. Lab đã tắt GSO, TSO và GRO trên giao diện, nhưng còn hai nguồn khối:
+
+- relay của croc-quic tự giao khối GSO cho kernel, vì harness chỉ tắt GSO của quic-go ở hai client;
+- TCP của kernel ghép hai segment một khối, cả khi TSO và GSO của giao diện đã tắt.
+
+**Dấu hiệu.** Bộ đếm netem của từng lượt (`netem_leg2` trong `runs.jsonl`): số lần rơi chia cho tổng số gói, RTT 20 ms, N = 4, trung vị của 10 lượt.
+
+| Batch | Mất gói đặt | croc TCP | croc-quic đầu | croc-quic sau đợt hai |
+|---|---|---|---|---|
+| E3 | 1 % | 0,50 % | 0,26 % | — |
+| E3 | 5 % | 3,26 % | 1,46 % | — |
+| OPT1 | 1 % | 0,49 % | 0,26 % | 0,16 % |
+| OPT1 | 5 % | 3,33 % | 1,46 % | 1,35 % |
+
+croc-quic gặp ít lần mất gói hơn croc TCP, nên các batch này có lợi cho croc-quic. Mất gói không phải nguyên nhân giảm tốc duy nhất: một lần rơi cả khối vẫn là một lần giảm cửa sổ tắc nghẽn, nên số lần rơi là đại lượng cần bằng nhau giữa hai hệ thống.
+
+**Sửa.** Relay theo thiết lập GSO của điểm đo như hai client, và `gso_max_segs` của các giao diện lab bằng 1 khi offload tắt (`benchmark/harness/lab.py`, `set_offload`). `analyze.py` in tỉ lệ đo được cạnh tỉ lệ đặt. Sau khi sửa, trung vị ở mọi ô của E3 và E5 lệch dưới 12 % so với tỉ lệ đặt.
+
+**Các thí nghiệm khác.** E1, E2, E4, E6, E7, E8 và OPT2 không đặt mất gói, nên không gặp lỗi này và được giữ lại. Ở chúng, "tắt GSO" nghĩa là tắt ở hai client; relay của croc-quic vẫn gửi theo khối GSO.

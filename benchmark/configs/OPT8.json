@@ -1,0 +1,54 @@
+{
+  "id": "OPT8",
+  "title": "Third round: packet loss on a path between continents",
+  "hypotheses": [
+    "H3"
+  ],
+  "seed": 20270105,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic-first",
+    "quic"
+  ],
+  "defaults": {
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false,
+    "workload": "20MiB",
+    "rtt_ms": 290
+  },
+  "points": [
+    {
+      "loss_pct": 0,
+      "label": "rtt290-loss0"
+    },
+    {
+      "loss_pct": 1,
+      "label": "rtt290-loss1"
+    }
+  ],
+  "notes": [
+    "An end-to-end RTT of 290 ms is two clients in Vietnam and a relay in Sydney.",
+    "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test."
+  ],
+  "estimate": {
+    "runs": 72,
+    "operating_points": 2,
+    "seconds": 4248,
+    "hours": 1.18,
+    "per_cell_seconds": {
+      "baseline rtt290-loss0": 194,
+      "baseline rtt290-loss1": 1205,
+      "quic rtt290-loss0": 194,
+      "quic rtt290-loss1": 1205,
+      "quic-prev rtt290-loss0": 194,
+      "quic-prev rtt290-loss1": 1205
+    },
+    "written": "2026-12-17T13:38:15+00:00"
+  }
+}
