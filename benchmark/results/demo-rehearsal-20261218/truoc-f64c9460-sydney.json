@@ -1,0 +1,225 @@
+{
+ "mot_tep_20MiB": {
+  "ok": true,
+  "hash": "khop",
+  "giay": [
+   23.11,
+   18.19,
+   19.15
+  ]
+ },
+ "thu_muc": {
+  "ok": true,
+  "tep": 3,
+  "giay": 1.17
+ },
+ "nhieu_tep": {
+  "ok": true,
+  "giay": 1.25
+ },
+ "van_ban": {
+  "ok": true,
+  "giay": 1.16
+ },
+ "tu_choi_nhan": {
+  "ok": true,
+  "ma_nhan": 1,
+  "ma_gui": 1,
+  "tep_ghi_ra": 0,
+  "cuoi": "Accept 'demo-20MiB.bin' (20.0 MB)? (Y/n)"
+ },
+ "sai_ma": {
+  "ok": true,
+  "ma_nhan": 1,
+  "ma_gui": 1,
+  "giay": 0.95,
+  "cuoi": "authenticating code..."
+ },
+ "gioi_han_500k": {
+  "ok": true,
+  "giay": 4.26,
+  "KBps": 481
+ },
+ "ngat_chay_lai": {
+  "ok": true,
+  "ngat_o": 35,
+  "ma_gui": 0,
+  "gui_thoat_s": 0.2,
+  "ma_nhan": 1,
+  "nhan_dung_s": 0.2,
+  "chay_tiep_tu": 35.6,
+  "giay": 30.9
+ },
+ "chan_udp": {
+  "ok": true,
+  "ma": 1,
+  "giay": 5.03
+ },
+ "sai_chung_chi": {
+  "ok": true,
+  "ma": 1,
+  "giay": 0.21
+ },
+ "sai_mat_khau_relay": {
+  "ok": true,
+  "ma": 1,
+  "giay": 0.39,
+  "cuoi": "connecting..."
+ },
+ "studio_phat": {
+  "ok": true,
+  "phan_ma": 7
+ },
+ "player_xem": {
+  "ok": true,
+  "fps": [
+   44,
+   35,
+   32
+  ],
+  "trang_thai": "Đã vào phòng: người xem #1 · khóa streamer khớp mã mời"
+ },
+ "bat_tieng": {
+  "ok": true
+ },
+ "chat": {
+  "ok": true,
+  "toi_studio_s": 0.34,
+  "toi_player_s": 0.43
+ },
+ "cam_xuc": {
+  "ok": true
+ },
+ "chon_chat_luong": {
+  "ok": true,
+  "giay": {
+   "360p": 2.3,
+   "720p": 1.8,
+   "Auto": 0.0
+  }
+ },
+ "bat_tat_simulcast": {
+  "ok": false,
+  "fps_khi_tat": [
+   31,
+   31,
+   28
+  ]
+ },
+ "tat_mic": {
+  "ok": false,
+  "fps": [
+   24,
+   10
+  ]
+ },
+ "nguon_file_video": {
+  "ok": true,
+  "loai": "video/mp4;codecs=avc1.42E01F",
+  "kich_thuoc": 1713938,
+  "fps": [
+   33,
+   33,
+   33
+  ],
+  "nguon": "file",
+  "hinh": "1280x720",
+  "loi": "Đang phát từ: file",
+  "log": "[\"Cảm xúc từ người xem: ❤️\",\"Đang phát từ: file\"]"
+ },
+ "huy_chia_se_man_hinh": {
+  "ok": true,
+  "fps": [
+   31,
+   23,
+   28
+  ],
+  "thong_bao": "Không mở được nguồn: Permission denied"
+ },
+ "nguon_man_hinh_gia": {
+  "ok": true,
+  "fps": [
+   20,
+   20,
+   20
+  ],
+  "nguon": "screen",
+  "hinh": "800x450",
+  "loi": "Đang phát từ: screen"
+ },
+ "nguon_webcam_gia": {
+  "ok": true,
+  "fps": [
+   20,
+   21,
+   20
+  ],
+  "nguon": "webcam",
+  "hinh": "1280x720",
+  "loi": "Đang phát từ: webcam"
+ },
+ "nguon_cam_ao": {
+  "ok": false,
+  "fps": [
+   26,
+   22,
+   18
+  ],
+  "nguon": "canvas",
+  "hinh": "1280x720",
+  "loi": "Đang phát từ: canvas"
+ },
+ "doi_ma_moi": {
+  "ok": true,
+  "ma_cu": "Lỗi: live session closed: no such live room (code 4)",
+  "viewer1_fps": [
+   30,
+   39,
+   29
+  ],
+  "bi_tu_choi": 0
+ },
+ "streamer_dut_mang_5s": {
+  "ok": true,
+  "co_hinh_lai_s": 1.9,
+  "fps_sau": [
+   29,
+   28,
+   28
+  ],
+  "viewer2_fps": [
+   32,
+   29,
+   28
+  ]
+ },
+ "streamer_dut_mang_12s": {
+  "ok": true,
+  "co_hinh_lai_s": 3.0,
+  "fps_sau": [
+   30,
+   30,
+   30
+  ],
+  "viewer2_fps": [
+   30,
+   29,
+   31
+  ]
+ },
+ "kick": {
+  "ok": false,
+  "trang_thai": null,
+  "giay": 15.11,
+  "viewer2_fps": [
+   32,
+   30,
+   29
+  ]
+ },
+ "ket_thuc": {
+  "ok": true,
+  "trang_thai": "Buổi live đã kết thúc",
+  "giay": 0.53
+ }
+}

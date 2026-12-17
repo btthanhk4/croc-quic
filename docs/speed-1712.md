@@ -135,7 +135,7 @@ Muốn nhường hơn khi thí nghiệm: `CROC_CONGESTION_FLOWS=1` hoặc `CROC_
 
 ### Bản giao so với bản đã đo (OPT10: 48 lượt, 40 lượt đo, 0 lượt hỏng)
 
-OPT3–OPT8 đo bản ở commit `d759773e`. Bản giao (`524d0213`) thêm thay đổi 11, có chạm tới đoạn mã vào relay. OPT10 đo nó ở commit `63df6a9c`; commit `524d0213` chỉ sửa thông báo lỗi khi UDP bị chặn. Hai bản không phân biệt được: tệp 64 KiB ở RTT 100 ms hết 316,2 và 315,9 ms; 20 MiB ở RTT 100 ms, mất gói 1 %, hết 2.203 và 2.201 ms.
+OPT3–OPT8 đo bản ở commit `d759773e`. Bản giao (`524d0213`) thêm thay đổi 11, có chạm tới đoạn mã vào relay. OPT10 đo nó ở commit `63df6a9c`; commit `524d0213` chỉ sửa thông báo lỗi khi UDP bị chặn. Bản nộp `f714d89c` (18/12) chỉ sửa thêm trang livestream `live.js`; mã Go giống hệt `524d0213`. Hai bản không phân biệt được: tệp 64 KiB ở RTT 100 ms hết 316,2 và 315,9 ms; 20 MiB ở RTT 100 ms, mất gói 1 %, hết 2.203 và 2.201 ms.
 
 ### Dung lượng sau nén
 
@@ -168,6 +168,10 @@ Chunk 32 KiB, so với dữ liệu gốc: mã nguồn Go còn 28,1 % thay vì 62
 | Relay giả lập 4 luồng cho cả viewer: ở 200 kbit/s viewer chỉ còn 1 fps, trễ 1,5 s (so với 5 fps, 0,84 s) | bản giữa, lúc phát triển | Relay gọi `SetCongestionFlows(1)` khi client vào phòng livestream (`ac2b-flows-20261217/`) |
 | UDP bị chặn thì client chỉ in `context deadline exceeded`, không nêu UDP (AC-5 trượt) | bản cuối, do gối đầu bắt tay | Luồng chờ kết nối hết giờ nay trả cùng lời giải thích với kết nối (`524d0213`); AC-2…AC-5 chạy lại đều đạt (`acceptance-final/`) |
 | Khung hình về gần như cùng lúc trên các stream riêng có thể tới Player sai thứ tự | bản livestream đầu | Lấy khung khỏi jitter buffer và giao cho Player dưới cùng một khóa (`TestViewerDeliversInOrder`) |
+| Studio treo khi hủy chia sẻ màn hình lúc đang phát một tệp video | bản livestream đầu | Quay về nguồn cũ đúng một lần, có kèm tệp (`9d02fb31`) |
+| Thông báo lỗi của nguồn mới bị ghi đè ngay | bản livestream đầu | Giữ lại lý do trên trang (`9d02fb31`) |
+| Camera mất trong chốc lát thì chỉ thử mở lại một lần | bản livestream đầu | Thử năm lần, cách nhau 1 s (`f64c9460`) |
+| Người bị mời ra có khi chỉ thấy "Mất kết nối với croc" | bản livestream đầu | Giữ lý do kết thúc khi tiến trình thoát (`f714d89c`) |
 | Đường ống: cắt tệp đích quá sớm, đổi tên sau khi nối lại, tệp sót của `--stdout`, Ctrl-C dưới mất gói | bản cuối, lúc phát triển | Test trong `src/croc/pipeline_*_test.go` |
 
 ## Đã thử và loại

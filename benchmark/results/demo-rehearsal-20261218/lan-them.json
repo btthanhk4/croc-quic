@@ -1,0 +1,48 @@
+{
+ "gui_zip": {
+  "ok": true,
+  "nhan": [
+   "tai-lieu-mau\\anh-chup\\e2-rtt.png",
+   "tai-lieu-mau\\ghi-chu.txt",
+   "tai-lieu-mau\\so-lieu.csv"
+  ],
+  "con_lai_o_nguon": [],
+  "giay": 0.08
+ },
+ "loai_tru": {
+  "ok": true,
+  "nhan": [
+   "tai-lieu-mau\\ghi-chu.txt",
+   "tai-lieu-mau\\so-lieu.csv"
+  ],
+  "giay": 0.04
+ },
+ "8_luong": {
+  "ok": true,
+  "giay": 0.5
+ },
+ "rename": {
+  "ok": true,
+  "tep": [
+   "demo-20MiB (1).bin",
+   "demo-20MiB.bin"
+  ]
+ },
+ "confirm": {
+  "ok": true,
+  "truoc_khi_xac_nhan": [],
+  "ma": [
+   0,
+   0
+  ]
+ },
+ "khong_tcp": {
+  "ok": false,
+  "tien_trinh_tcp_udp": [
+   "1",
+   "0",
+   "1"
+  ],
+  "con_dang_gui": false
+ }
+}

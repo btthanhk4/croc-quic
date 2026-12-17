@@ -269,6 +269,8 @@ Tách theo nút ở E2, RTT 20 ms, đơn vị CPU-giây/GiB:
 
 AC-2…AC-5 chạy trên laptop trước, rồi chạy lại trên máy EC2 sau chiến dịch (21:19Z 14/12/2026). Các tệp trong `acceptance/` là của lần chạy trên EC2 (`environment-AC-2-5-ec2.json`).
 
+Bảng trên là của bản đầu. Bản cuối chạy lại AC-1 (phần CI, không dựng lại image Docker) tới AC-8: đạt, trừ AC-8 chỉ đạt 3/4 lượt vì bộ nhớ của sender sát ngưỡng (1,06–1,23 lần, ngưỡng 1,2); chi tiết ở `benchmark/results/acceptance-final/`.
+
 Tuân thủ RFC: `docs/rfc-compliance.md`.
 
 ## 7. Tối ưu có căn cứ
