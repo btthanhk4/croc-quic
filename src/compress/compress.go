@@ -20,14 +20,25 @@ type resettableReadCloser interface {
 	flate.Resetter
 }
 
-var huffmanWriterPool = sync.Pool{
-	New: func() any {
-		writer, err := flate.NewWriter(io.Discard, flate.HuffmanOnly)
-		if err != nil {
-			panic(err)
-		}
-		return writer
-	},
+// croc compresses with Huffman coding alone, which leaves 62-72 % of program
+// text, JSON or executables. Level 1 also removes repetitions and leaves
+// 20-51 %, at two to three times the sender's work and half of the receiver's.
+// Every DEFLATE reader reads both, so nothing changes for older peers.
+var (
+	fastWriterPool    = writerPool(flate.BestSpeed)
+	huffmanWriterPool = writerPool(flate.HuffmanOnly)
+)
+
+func writerPool(level int) *sync.Pool {
+	return &sync.Pool{
+		New: func() any {
+			writer, err := flate.NewWriter(io.Discard, level)
+			if err != nil {
+				panic(err)
+			}
+			return writer
+		},
+	}
 }
 
 var readerPool = sync.Pool{
@@ -50,11 +61,24 @@ func Compress(src []byte) []byte {
 
 // CompressTo compresses src while reusing dst's backing array when possible.
 func CompressTo(dst, src []byte) []byte {
+	compressed := compressWith(fastWriterPool, dst, src)
+	if len(compressed)*10 < len(src)*9 {
+		return compressed
+	}
+	// Level 1 stores blocks without repetitions as they are, but coding alone
+	// still saves a quarter of base64 and half of hexadecimal text.
+	if coded := compressWith(huffmanWriterPool, nil, src); len(coded) < len(compressed) {
+		return append(compressed[:0], coded...)
+	}
+	return compressed
+}
+
+func compressWith(pool *sync.Pool, dst, src []byte) []byte {
 	compressedData := bytes.NewBuffer(dst[:0])
 	if cap(dst) < len(src) {
 		compressedData.Grow(len(src) - cap(dst))
 	}
-	compressor := huffmanWriterPool.Get().(*flate.Writer)
+	compressor := pool.Get().(*flate.Writer)
 	compressor.Reset(compressedData)
 	if _, err := compressor.Write(src); err != nil {
 		log.Debugf("error writing data: %v", err)
@@ -63,7 +87,7 @@ func CompressTo(dst, src []byte) []byte {
 		log.Debugf("error closing compressor: %v", err)
 	}
 	compressor.Reset(io.Discard)
-	huffmanWriterPool.Put(compressor)
+	pool.Put(compressor)
 	return compressedData.Bytes()
 }
 
