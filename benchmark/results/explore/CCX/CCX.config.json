@@ -1,0 +1,98 @@
+{
+  "id": "CCX",
+  "title": "exploration: congestion controllers",
+  "hypotheses": [],
+  "seed": 1,
+  "warmups": 1,
+  "runs": 4,
+  "systems": [
+    "quic-prev",
+    "quic",
+    "quic-alt"
+  ],
+  "defaults": {
+    "workload": "20MiB",
+    "rtt_ms": 20,
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false
+  },
+  "points": [
+    {
+      "rtt_ms": 20,
+      "loss_pct": 0,
+      "label": "rtt20-loss0"
+    },
+    {
+      "rtt_ms": 20,
+      "loss_pct": 1,
+      "label": "rtt20-loss1"
+    },
+    {
+      "rtt_ms": 20,
+      "loss_pct": 5,
+      "label": "rtt20-loss5"
+    },
+    {
+      "rtt_ms": 100,
+      "loss_pct": 0,
+      "label": "rtt100-loss0"
+    },
+    {
+      "rtt_ms": 100,
+      "loss_pct": 1,
+      "label": "rtt100-loss1"
+    },
+    {
+      "rtt_ms": 100,
+      "loss_pct": 5,
+      "label": "rtt100-loss5"
+    },
+    {
+      "rtt_ms": 290,
+      "loss_pct": 0,
+      "label": "rtt290-loss0"
+    },
+    {
+      "rtt_ms": 290,
+      "loss_pct": 1,
+      "label": "rtt290-loss1"
+    }
+  ],
+  "estimate": {
+    "runs": 120,
+    "operating_points": 8,
+    "seconds": 4321,
+    "hours": 1.2,
+    "per_cell_seconds": {
+      "quic rtt100-loss0": 49,
+      "quic rtt100-loss1": 188,
+      "quic rtt100-loss5": 371,
+      "quic rtt20-loss0": 35,
+      "quic rtt20-loss1": 56,
+      "quic rtt20-loss5": 92,
+      "quic rtt290-loss0": 81,
+      "quic rtt290-loss1": 502,
+      "quic-alt rtt100-loss0": 49,
+      "quic-alt rtt100-loss1": 188,
+      "quic-alt rtt100-loss5": 371,
+      "quic-alt rtt20-loss0": 35,
+      "quic-alt rtt20-loss1": 56,
+      "quic-alt rtt20-loss5": 92,
+      "quic-alt rtt290-loss0": 81,
+      "quic-alt rtt290-loss1": 502,
+      "quic-prev rtt100-loss0": 49,
+      "quic-prev rtt100-loss1": 188,
+      "quic-prev rtt100-loss5": 371,
+      "quic-prev rtt20-loss0": 35,
+      "quic-prev rtt20-loss1": 56,
+      "quic-prev rtt20-loss5": 92,
+      "quic-prev rtt290-loss0": 81,
+      "quic-prev rtt290-loss1": 502
+    },
+    "written": "2026-12-17T11:47:11+00:00"
+  }
+}

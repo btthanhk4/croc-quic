@@ -12,7 +12,7 @@ Cả 10 tiêu chí nghiệm thu đạt. Chiến dịch đo chạy 1.198 lượt,
 
 - **Thiết lập phiên nhanh hơn 30–36%** ở RTT 20–200 ms. croc-quic tiết kiệm đúng 2 RTT ở pha vào relay và ghép đôi; pha PAKE giữa hai peer như nhau ở hai hệ thống.
 - **Đường trễ cao, không mất gói: nhanh và ổn định hơn.** Ở RTT 100–300 ms, tổng thời gian truyền 100 MiB ngắn hơn 7–13%. Hệ số biến thiên giữa các lượt là 0,0%, so với 9–14% của croc TCP.
-- **Mất gói từ 1% trở lên: chậm hơn 29–105%.** Bốn stream đi chung một kết nối nên chịu chung một bộ điều khiển tắc nghẽn. Khi tách thành N kết nối QUIC (chế độ thử nghiệm), croc-quic lại nhanh hơn croc TCP 12–56% ở mất gói 1%.
+- **Mất gói từ 1% trở lên: chậm hơn 62–133%.** Bốn stream đi chung một kết nối nên chịu chung một bộ điều khiển tắc nghẽn. Khi tách thành N kết nối QUIC (chế độ thử nghiệm), croc-quic lại nhanh hơn croc TCP 35–51% ở mất gói 1%.
 - **Giá phải trả là CPU.** Ở 100 Mbit/s, croc-quic tốn 33,2 CPU-giây mỗi GiB, gấp 3,6 lần croc TCP. Relay chiếm 43% phần này, vì phải giải mã rồi mã hóa lại mọi gói. Ở 1 Gbit/s trên máy 2 vCPU, goodput thấp hơn 22%.
 - **Tệp 1 MiB nhanh hơn 16%.** Với tệp lớn (tới 5 GiB) và nhiều tệp nhỏ, hai hệ thống không phân biệt được.
 
@@ -325,7 +325,7 @@ Mỗi quyết định dưới đây dựa trên số đo trước và sau trong 
 **So sánh hai hệ thống.**
 
 - Điều khiển tắc nghẽn khác nhau: TCP dùng CUBIC của kernel, còn quic-go v0.66.0 chỉ có Reno (hệ số giảm 0,7, hybrid slow start, pacing). Chênh lệch dưới mất gói (E3, E5) gồm cả khác biệt giữa hai thuật toán, không chỉ khác biệt giữa TCP và QUIC.
-- ACK: quic-go gửi ACK sau mỗi 2 gói cần ACK, hoặc sau tối đa 25 ms. ACK được sinh ở user space, và quic-go v0.66.0 chưa hỗ trợ ACK_FREQUENCY. TCP dùng delayed ACK và GRO của kernel. quic-go dùng UDP GSO khi gửi nhưng không dùng UDP GRO khi nhận. Đây là một nguồn chi phí CPU mà [P2] chỉ ra.
+- ACK: quic-go gửi ACK sau mỗi 2 gói cần ACK, hoặc sau tối đa 25 ms. ACK được sinh ở user space, và quic-go v0.66.0 chưa hỗ trợ ACK_FREQUENCY. TCP dùng delayed ACK và GRO của kernel. Ở bản đầu, quic-go dùng UDP GSO khi gửi nhưng không dùng UDP GRO khi nhận. Đây là một nguồn chi phí CPU mà [P2] chỉ ra; bản vá ngày 17/12 thêm UDP GRO (`speed-1712.md`, thay đổi 7).
 - Relay của croc-quic kết thúc hai kết nối QUIC, nên phải giải mã rồi mã hóa lại mọi gói. Relay TCP của croc v11 chỉ chép byte.
 - Flow control: qua TCP, bộ đệm socket (vài MiB) nhận dữ liệu khi ứng dụng chưa đọc. Qua QUIC, một stream chỉ nhận tới cửa sổ flow control (512 KiB lúc đầu). Một test có sẵn của croc gửi 1 MiB trước khi đầu kia đọc đã bị treo vì điều này (`benchmark/results/ci/20261214-tcp-flowcontrol-hang/README.md`).
 
@@ -338,9 +338,9 @@ Mỗi quyết định dưới đây dựa trên số đo trước và sau trong 
 
 - **Thanh tiến trình:** bỏ fsync sau mỗi lần vẽ khi stderr là tệp (thư viện `schollz/progressbar` v3.19.1). Lỗi này làm cả hai bản croc đứng hình khi chạy dưới systemd hoặc trong CI.
 - **Stateless reset:** bật `StatelessResetKey` với khóa giữ nguyên qua các lần relay khởi động lại, để client biết relay đã chết ngay thay vì chờ idle timeout 30 s (`docs/rfc-compliance.md`, dòng 20).
-- **Mất gói:** đã làm ngày 17/12 bằng cách giả lập 4 luồng Reno trong một kết nối (`speed-1712.md`). Việc còn lại là một bộ điều khiển tắc nghẽn khác Reno (CUBIC, BBR) và đo việc chia băng thông trên mạng thật.
-- **Giảm CPU của relay:** relay chiếm 43% CPU của croc-quic. Hướng làm gồm UDP GRO khi nhận (quic-go chưa hỗ trợ) và gom gói khi chép giữa hai kết nối.
-- **Xen kẽ chunk giữa các tệp (D6):** E8 cho thấy hai hệ thống không phân biệt được ở bộ nhiều tệp nhỏ, nên lợi ích cần đo lại.
+- **Mất gói:** đã làm ngày 17/12 bằng cách giả lập 4 luồng Reno trong một kết nối và không giảm tốc vì mất gói ngẫu nhiên (`speed-1712.md`). Việc còn lại là đo việc chia băng thông trên mạng thật. BBR đã thử và không nhanh hơn cách này.
+- **Giảm CPU của relay:** relay chiếm 43% CPU của croc-quic bản đầu. UDP GRO và lô GSO lớn hơn đã giảm một phần (`speed-1712.md`, OPT7). Phần còn lại là giải mã rồi mã hóa lại mọi gói, không bỏ được khi relay kết thúc hai kết nối QUIC.
+- **Nhiều tệp nhỏ (D6):** đã làm ngày 17/12 bằng cách gửi liền mạch nhiều tệp (`speed-1712.md`, thay đổi 6).
 - **ACK thưa hơn:** dùng ACK_FREQUENCY khi quic-go hỗ trợ, để giảm chi phí CPU ở phía nhận.
 - **Kiểm thêm:** test chờ quá idle timeout (dòng 18 của bảng RFC), test migration do client khởi xướng, đăng ký ALPN.
 
