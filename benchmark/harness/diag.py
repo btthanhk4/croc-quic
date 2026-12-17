@@ -75,8 +75,8 @@ def start_relay(qlog_dir, log_path):
              "--tls-key", os.path.join(WORK, "certs", "relay.key"),
              "--source-join-limit", bench.JOIN_LIMIT, "--room-join-limit", bench.JOIN_LIMIT]
     log = open(log_path, "ab")
-    proc = subprocess.Popen(lab.node_command("rly", argv, user=USER), cwd=WORK, stdin=subprocess.DEVNULL,
-                            stdout=log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(lab.node_command("rly", argv, user=USER, env={"QUIC_GO_DISABLE_GSO": "true"}), cwd=WORK,
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     log.close()
     STARTED.add(proc)
     time.sleep(1.0)

@@ -88,6 +88,7 @@ SOCKET_BUFFER_MAX = 16 * 1024 * 1024
 # tx-udp-segmentation matters as much as gso: while it is on, a veth passes
 # quic-go's UDP GSO super-packets (up to 64 KiB) to netem unsegmented.
 OFFLOAD_FEATURES = ["tso", "gso", "gro", "tx-udp-segmentation"]
+GSO_MAX_SEGS = 65535  # the kernel's default for a veth
 
 
 def run(argv, check=True, timeout=120):
@@ -161,14 +162,28 @@ def set_offload(on):
     """TSO/GSO/GRO and UDP segmentation offload on every lab interface. Off
     by default: netem drops whole GSO super-packets, which would turn 1%
     packet loss into bursts of up to 64 lost segments. E7 turns them on to
-    measure their CPU effect."""
+    measure their CPU effect.
+
+    The features alone do not stop the super-packets, because the kernel
+    splits them only after the qdisc, where netem is:
+      * the kernel's TCP always builds them, two segments at a time even
+        without TSO and GSO; gso_max_segs 1 stops that;
+      * quic-go hands them to the kernel itself. Every croc-quic process of
+        such a point, the relay included, runs with QUIC_GO_DISABLE_GSO
+        (bench.py).
+    Until 17/12 neither was done: at a nominal 1% the drop events hit 0.49%
+    of croc v11's packets, 0.26% of croc-quic's and 0.16% of those of its
+    second version. The batches of E3, E5 and OPT1 before that date compare
+    systems that met a different number of losses."""
     state = "on" if on else "off"
+    segments = GSO_MAX_SEGS if on else 1
     for _, (ns1, if1, _), (ns2, if2, _) in LINKS:
         for ns, ifname in ((ns1, if1), (ns2, if2)):
             args = []
             for feature in OFFLOAD_FEATURES:
                 args += [feature, state]
             run(nsexec(ns, ["ethtool", "-K", ifname] + args), check=False)
+            run(["ip", "-n", ns, "link", "set", "dev", ifname, "gso_max_segs", str(segments)])
 
 
 def netem_args(delay_ms, loss_pct=0.0, rate_mbit=None):

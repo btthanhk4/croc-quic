@@ -651,6 +651,20 @@ def markdown(s):
             lines.append(f"| {c['label']} | {c['system']} | {fmt(busy['median'])} | {fmt(busy['max'])} | "
                          f"{fmt(iowait.get('median'))} | {fmt(steal.get('max'), 2)} | {bound} |")
         lines.append("")
+    lossy = [(c, float(c["point"]["loss_pct"])) for c in s["cells"] if (c.get("point") or {}).get("loss_pct")
+             and (c["stats"].get("netem_drop_pct") or {}).get("n")]
+    if lossy:
+        lines += ["**Mất gói thật sự trong lượt đo** (bộ đếm của netem trên relay → receiver: số lần rơi trên số gói). "
+                  "So sánh hai hệ thống chỉ công bằng khi tỉ lệ này bằng tỉ lệ cấu hình ở cả hai; tỉ lệ thấp hơn hẳn nghĩa là "
+                  "netem làm rơi cả lô gói như một gói (`benchmark/harness/lab.py`, `set_offload`).", "",
+                  "| Điểm | Hệ thống | cấu hình (%) | đo được, trung vị (%) | nhỏ nhất–lớn nhất (%) | đạt (lệch ≤ 25%) |",
+                  "|---|---|---|---|---|---|"]
+        for c, loss in lossy:
+            got = c["stats"]["netem_drop_pct"]
+            lines.append(f"| {c['label']} | {c['system']} | {loss:g} | {fmt(got['median'], 3)} | "
+                         f"{fmt(got['min'], 3)}–{fmt(got['max'], 3)} | "
+                         f"{'có' if abs(got['median'] / loss - 1) <= 0.25 else '**không**'} |")
+        lines.append("")
     flagged = [(c["label"], c["system"], f) for c in s["cells"] for f in c.get("clock_flagged", [])]
     if flagged:
         lines += ["**Lượt bị loại vì đồng hồ bị xáo trộn** (giữ trong dữ liệu thô, không tính vào thành công/đo "

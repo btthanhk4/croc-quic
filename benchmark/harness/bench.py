@@ -147,6 +147,7 @@ BIN = {
 # UDP port of each croc-quic system's relay: every system talks to a relay of
 # its own build.
 QUIC_PORT = {"quic": 9009, "quic-reno": 9011, "quic-prev": 9013}
+GSO_PORT_OFFSET = 500
 RELAY_PASS = "bench-relay-pass"
 # System "quic-reno" is the croc-quic binary with both speed changes of
 # 17/12/2026 switched off: plain Reno congestion control (one window for all
@@ -360,11 +361,18 @@ class Relays:
         self.logdir = logdir
         self.procs = {}
 
-    def relay_for(self, system, parallel):
+    def relay_for(self, system, parallel, gso=False):
+        env = {}
         if system.startswith("quic"):
             name = system if system in QUIC_PORT else "quic"
-            key = (name, 0)
-            port = QUIC_PORT[name]
+            # The relay follows the point's GSO setting like the two clients
+            # (lab.set_offload says why), so a point with GSO has its own.
+            key = (name, "gso" if gso else "nogso")
+            port = QUIC_PORT[name] + (GSO_PORT_OFFSET if gso else 0)
+            if name == "quic-reno":
+                env.update(RENO_ENV)
+            if not gso:
+                env["QUIC_GO_DISABLE_GSO"] = "true"
             # No cap on QUIC connections per source either (S-8; croc v11 has
             # none): E5 opens 1 + 32 connections per peer, and a run killed at
             # its timeout leaves its connections at the relay until the idle
@@ -385,7 +393,6 @@ class Relays:
         proc = self.procs.get(key)
         if proc is None or proc.poll() is not None:
             log = open(os.path.join(self.logdir, f"relay-{key[0]}-{key[1]}.log"), "ab")
-            env = RENO_ENV if key[0] == "quic-reno" else None
             proc = subprocess.Popen(lab.node_command("rly", argv, user=USER, env=env), cwd=WORK, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=subprocess.STDOUT)
             self.procs[key] = proc
@@ -753,7 +760,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     expected = expected_seconds(system, p, total_bytes, nfiles)
     timeout = max(3 * expected, 30.0)
     parallel = int(p["parallel"])
-    relay_proc, port = relays.relay_for(system, parallel)
+    relay_proc, port = relays.relay_for(system, parallel, bool(p.get("gso", False)))
 
     recv_dir = os.path.join(WORK, "recv")
     shutil.rmtree(recv_dir, ignore_errors=True)
