@@ -46,6 +46,8 @@ const (
 	TypeTransportSelect  Type = "transport-select"
 	TypeExternalIP       Type = "externalip"
 	TypeFinished         Type = "finished"
+	TypePull             Type = "pull"
+	TypeFileHashes       Type = "file-hashes"
 	TypeError            Type = "error"
 	TypeCloseRecipient   Type = "close-recipient"
 	TypeCloseSender      Type = "close-sender"

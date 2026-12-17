@@ -71,6 +71,7 @@ func (c *Client) recordPeerFeatures(features []string) {
 	// Bundle feature handling remains in the shared transfer implementation.
 	c.bundles.peerHandshake = supportsFeature(features, bundle.Feature)
 	c.bundles.peerNative = c.bundles.peerHandshake && supportsFeature(features, bundle.NativeFeature)
+	c.peerPipeline = supportsFeature(features, pipelineFeature)
 	if n := parseDataStreamsFeature(features); n > 0 {
 		c.peerDataStreams = n
 	}
@@ -195,6 +196,7 @@ func (c *Client) processMessagePQ(m message.Message, attempt *transferAttemptSta
 			}
 			c.pqResponder = state
 			c.recordPeerFeatures(m.Features)
+			c.openPipeline(attempt)
 			c.pakeResponder = append([]byte(nil), second.Payload...)
 			return message.Send(c.connection(0), nil, pqWire(second))
 		case 3:
@@ -224,6 +226,7 @@ func (c *Client) processMessagePQ(m message.Message, attempt *transferAttemptSta
 		return pakeHandshakeError{err: err}
 	}
 	c.recordPeerFeatures(m.Features)
+	c.openPipeline(attempt)
 	c.pakeResponder = append([]byte(nil), m.Bytes...)
 	c.pakeKeys = keys
 	c.pakeConfirmationPending = true

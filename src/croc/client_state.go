@@ -66,6 +66,18 @@ func (c *Client) waitForFilesReady(ctx context.Context) error {
 	}
 }
 
+// waitForFilesListed waits until the file list lacks at most hashes.
+func (c *Client) waitForFilesListed(ctx context.Context) error {
+	select {
+	case <-c.filesListed:
+		return nil
+	case <-c.filesReady:
+		return c.filesReadyErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (c *Client) finishFilePreparation(err error) {
 	c.filesReadyOnce.Do(func() {
 		c.filesReadyErr = err

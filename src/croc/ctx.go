@@ -74,9 +74,7 @@ func NewCtx(ctx context.Context, ops Options) (*Client, error) {
 		c.quic.CancelWith(ctx)
 	}
 	c.stop.gui = true
-	c.stop.hash = func(fname string, algorithm string, showProgress ...bool) (hash256 []byte, err error) {
-		return utils.HashFileCtx(c.stop.ctx, fname, algorithm, showProgress...)
-	}
+	c.stop.hash = c.hashSourceFile
 
 	go func() {
 		select {

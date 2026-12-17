@@ -178,9 +178,9 @@ Tiếp tục lượt truyền dở (D5): giữ nguyên cơ chế của croc. Rec
 | 3 | protocol error | relay (bắt tay hỏng); client | dừng hẳn |
 | 4 | peer left | relay (peer mất, relay tắt); client (lỗi ngắt kết nối) | được phép kết nối lại theo logic của croc |
 | 5 | timeout | relay (hết hạn bắt tay, idle timeout); client | được phép kết nối lại |
-| 6 | internal error | client (lỗi khác) | được phép kết nối lại |
+| 6 | internal error | client (lỗi khác, ví dụ không ghi được tệp) | dừng hẳn |
 
-`peerEndedTransfer` coi 1, 2, 3 từ phía bên kia là kết thúc có chủ ý. Vòng kết nối lại của croc dừng ngay thay vì chờ một peer đã đi (`src/croc/quic_streams.go:177-194`, dùng ở `src/croc/croc.go:810`, `:933`).
+`peerEndedTransfer` coi 1, 2, 3 và 6 từ phía bên kia là kết thúc hẳn. Vòng kết nối lại của croc dừng ngay thay vì chờ một peer đã đi. Relay không bao giờ tự sinh mã 6, nên mã này luôn do peer gửi khi chính nó hỏng (đĩa đầy, tệp nguồn đổi giữa chừng); trước 17/12 bên kia hiểu nhầm là rớt mạng và thử nối lại cho tới khi hết lượt.
 
 **Mã phải đi trên stream, không chỉ trên CONNECTION_CLOSE.** Relay ghép stream, không ghép kết nối. Khi một stream kết thúc bằng FIN, relay coi cặp stream đã xong sạch (mục 3.5), và mã trong CONNECTION_CLOSE tới sau không còn đường tới peer. Vì vậy, khi một lượt truyền kết thúc vì lỗi, mọi stream của nó, kể cả control stream, đóng bằng mã của lỗi thay vì FIN. `Dialer.FailWith(code)` (`src/quictransport/dialer.go:280-297`) đổi mọi `StreamConn.Close` từ lúc đó thành RESET_STREAM + STOP_SENDING với mã ấy; `ClearFailure` trả lại FIN cho lượt sau. croc gọi `FailWith` qua `setStreamCloseCode` (`src/croc/quic_streams.go:159-182`) ở hai chỗ, trước khi stream bị đóng:
 

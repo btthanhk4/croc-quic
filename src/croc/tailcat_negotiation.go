@@ -219,6 +219,9 @@ func (c *Client) pakeFeatures() []string {
 	if c.Options.IsSender {
 		features = append(features, dataStreamsFeature(c.dataStreamCount()), chunkSizeFeature(c.chunkSize()))
 	}
+	if c.offersPipeline() {
+		features = append(features, pipelineFeature)
+	}
 	if !c.localTailcatSupported() {
 		return features
 	}

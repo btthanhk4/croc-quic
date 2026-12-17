@@ -60,9 +60,10 @@ func (l *admissionLimiter) allowWithReason(source, room string) (bool, string) {
 }
 
 // allowRoomWithReason applies only the per-room limit. It is used for data
-// streams admitted with a relay capability: their session's control stream
-// already passed the per-source limit, and counting each of up to 32 data
-// streams against it would throttle a single transfer.
+// streams admitted with a relay capability or over the connection of their
+// control stream (controlRooms): that stream already passed the per-source
+// limit, and counting each of up to 32 data streams against it would throttle
+// a single transfer.
 func (l *admissionLimiter) allowRoomWithReason(room string) (bool, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

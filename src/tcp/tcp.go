@@ -53,6 +53,7 @@ type server struct {
 	joinLimitWindow               time.Duration
 	admissionLimits               *admissionLimiter
 	fastAdmission                 *RelayCapabilitySet
+	controlRooms                  controlRooms
 
 	// QUIC: the relay's TLS certificate (nil: DefaultServerCertificate),
 	// whether every client must complete a Retry round trip first, the
@@ -674,10 +675,14 @@ func (s *server) clientCommunication(c *comm.Comm, handshake handshakeResult) (r
 	}
 	var allowed bool
 	var reason string
-	if handshake.fast {
+	connection := quicConnection(c.Connection())
+	if handshake.fast || s.controlRooms.isDataStream(connection, room) {
 		allowed, reason = s.admissionLimits.allowRoomWithReason(room)
 	} else {
 		allowed, reason = s.admissionLimits.allowWithReason(canonicalSource(c.Connection().RemoteAddr()), room)
+		if allowed {
+			s.controlRooms.joined(connection, room)
+		}
 	}
 	if !allowed {
 		s.reportRelayEvent(reason)

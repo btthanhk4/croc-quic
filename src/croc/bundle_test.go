@@ -645,6 +645,8 @@ func TestBundleReconnectRestartsFirstUnfinishedPayload(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Bundles belong to croc's protocol.
+			sender.pipelineAllowed, receiver.pipelineAllowed = false, false
 			files, folders, count, err := GetFilesInfo(paths, false, false, nil)
 			if err != nil {
 				t.Fatal(err)

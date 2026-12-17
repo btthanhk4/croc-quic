@@ -42,6 +42,10 @@ func shouldShowHashProgress(requested bool, size int64) bool {
 
 func newFileProgress(action, fname string, size int64) *progressbar.ProgressBar {
 	output, colorEnabled := termui.Output(os.Stderr)
+	return newFileProgressOn(output, colorEnabled, action, fname, size)
+}
+
+func newFileProgressOn(output io.Writer, colorEnabled bool, action, fname string, size int64) *progressbar.ProgressBar {
 	return termui.NewProgress(termui.ProgressConfig{
 		Max:           size,
 		Description:   termui.ProgressDescription(action+" ", path.Base(fname), colorEnabled),

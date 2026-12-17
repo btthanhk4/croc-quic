@@ -28,9 +28,9 @@ type transferProgressDisplay struct {
 
 func newTransferProgressDisplay(files []FileInfo, folders int, output io.Writer, colorEnabled bool) *transferProgressDisplay {
 	total := int64(folders)
-	for _, file := range files {
+	for i := range files {
 		// Empty files use the same one-byte indicator as individual transfers.
-		total += max(int64(1), file.Size)
+		total += max(int64(1), files[i].Size)
 	}
 	p := &transferProgressDisplay{output: output, colorEnabled: colorEnabled, totalFiles: len(files) + folders}
 	p.bar = termui.NewProgress(termui.ProgressConfig{
@@ -49,7 +49,8 @@ func (c *Client) progressDisplaySnapshot() *transferProgressDisplay {
 }
 
 func (c *Client) ensureProgressDisplay(bundle bool) *transferProgressDisplay {
-	if !bundle && !(c.bundles.peerHandshake && (c.Options.IsSender || c.bundles.manifest) && c.bundleTransferEligible() && len(c.FilesToTransfer) > 1) {
+	if !bundle && !(len(c.FilesToTransfer) > 1 && (c.pipelined() ||
+		c.bundles.peerHandshake && (c.Options.IsSender || c.bundles.manifest) && c.bundleTransferEligible())) {
 		return nil
 	}
 	c.barMu.Lock()
@@ -91,6 +92,19 @@ func (p *transferProgressDisplay) advance(filename string, number int, delta int
 	}
 	delta = min(max(int64(0), delta), p.unitSize-p.unitDone)
 	p.unitDone += delta
+	_ = p.bar.Add64(delta)
+}
+
+// transferred moves the bar by delta bytes of filename, which is file number
+// of the list. The units of a pipelined transfer overlap, so the bar follows
+// the bytes alone.
+func (p *transferProgressDisplay) transferred(filename string, number int, delta int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	p.describe(filename, number)
 	_ = p.bar.Add64(delta)
 }
 
