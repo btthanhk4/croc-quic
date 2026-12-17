@@ -73,6 +73,10 @@ type renoSender struct {
 	// flows is the number of Reno flows the sender emulates (croc-quic patch).
 	// The connection owns it and may change it at any time; nil means 1.
 	flows *atomic.Int32
+
+	// initialWindowFromRTT is set until the first RTT sample if that sample
+	// is to set the initial window (croc-quic patch).
+	initialWindowFromRTT bool
 }
 
 var _ SendAlgorithm = &renoSender{}
@@ -175,7 +179,17 @@ func (c *renoSender) GetCongestionWindow() protocol.ByteCount {
 	return c.congestionWindow
 }
 
+// SetInitialWindowFromRTT makes the first RTT sample raise the initial window,
+// see initialWindow (croc-quic patch).
+func (c *renoSender) SetInitialWindowFromRTT() { c.initialWindowFromRTT = true }
+
 func (c *renoSender) MaybeExitSlowStart() {
+	if c.initialWindowFromRTT {
+		c.initialWindowFromRTT = false
+		if c.inSlowStart() {
+			c.congestionWindow = max(c.congestionWindow, initialWindow(c.rttStats.MinRTT(), c.maxDatagramSize))
+		}
+	}
 	if c.inSlowStart() &&
 		c.hybridSlowStart.ShouldExitSlowStart(c.rttStats.LatestRTT(), c.rttStats.MinRTT(), c.congestionWindow/c.maxDatagramSize) {
 		// exit slow start

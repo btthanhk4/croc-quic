@@ -40,7 +40,10 @@ const DefaultMaxIncomingUniStreams = 100
 const MaxServerUnprocessedPackets = 1024
 
 // MaxConnUnprocessedPackets is the max number of packets stored in each connection that are not yet processed.
-const MaxConnUnprocessedPackets = 256
+// croc-quic patch: was 256. The connection drops what does not fit, and at
+// 1 Gbit/s 256 packets come in during 3 ms, less than a garbage collection or a
+// slow write to disk can hold up the connection. The sender then repeats them.
+const MaxConnUnprocessedPackets = 2048
 
 // MaxAcceptQueueSize is the maximum number of connections that the server queues for accepting.
 // If the queue is full, new connection attempts will be rejected.

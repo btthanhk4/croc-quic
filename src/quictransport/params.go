@@ -115,6 +115,12 @@ const (
 	// CongestionFlowsEnv overrides CongestionFlows, for experiments only
 	// (1 gives the plain Reno of quic-go).
 	CongestionFlowsEnv = "CROC_CONGESTION_FLOWS"
+
+	// LossGateEnv set to 0 makes every lost packet a sign of congestion again,
+	// as in Reno, for experiments only. Otherwise a connection keeps its window
+	// when a packet is lost although the round-trip time shows no queue
+	// (Config.TolerateRandomLoss of the patched quic-go).
+	LossGateEnv = "CROC_LOSS_GATE"
 )
 
 // congestionFlows returns CongestionFlows, or the value of CongestionFlowsEnv
@@ -141,6 +147,7 @@ func ClientConfig() *quic.Config {
 		MaxIncomingStreams:             -1,
 		MaxIncomingUniStreams:          -1,
 		CongestionFlows:                congestionFlows(),
+		TolerateRandomLoss:             os.Getenv(LossGateEnv) != "0",
 	}
 }
 
@@ -159,6 +166,7 @@ func RelayConfig() *quic.Config {
 		MaxIncomingUniStreams:          -1,
 		Allow0RTT:                      false,
 		CongestionFlows:                congestionFlows(),
+		TolerateRandomLoss:             os.Getenv(LossGateEnv) != "0",
 	}
 }
 

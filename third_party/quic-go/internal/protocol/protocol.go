@@ -112,7 +112,10 @@ type StatelessResetToken [16]byte
 const MaxPacketBufferSize = 1452
 
 // MaxLargePacketBufferSize is used when using GSO
-const MaxLargePacketBufferSize = 20 * 1024
+// croc-quic patch: was 20 KiB, 14 packets of a system call. This is 45 packets of
+// 1441 bytes; the pacer, not this buffer, limits the burst. It must stay below the
+// maximum UDP payload (65507 bytes) and 64 segments of 1200 bytes.
+const MaxLargePacketBufferSize = 64900
 
 // MinInitialPacketSize is the minimum size an Initial packet is required to have.
 const MinInitialPacketSize = 1200
