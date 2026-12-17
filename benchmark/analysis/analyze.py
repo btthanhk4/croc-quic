@@ -117,9 +117,12 @@ COMPARISONS = {
     "OPT2": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
     # Third round: quic-prev is croc-quic after the second one.
     "OPT4": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
-    "OPT5": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT5": {"systems": [("quic-prev", "quic"), ("quic-first", "quic"), ("baseline", "quic"), ("quic-first", "quic-prev"),
+                         ("baseline", "quic-prev"), ("baseline", "quic-first")]},
     "OPT6": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
     "OPT7": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT8": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT9": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
 }
 DEFAULT_COMPARISONS = {"systems": [("baseline", "quic")]}
 

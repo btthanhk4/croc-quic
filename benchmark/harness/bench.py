@@ -108,9 +108,11 @@ import argparse
 import atexit
 import csv
 import datetime
+import functools
 import glob
 import gzip
 import hashlib
+import io
 import json
 import math
 import os
@@ -122,6 +124,7 @@ import signal
 import string
 import subprocess
 import sys
+import tarfile
 import time
 
 import lab
@@ -143,10 +146,12 @@ BIN = {
     # An earlier croc-quic build, to measure a change against its predecessor
     # in the same batch. The batch records its SHA-256 (binary_info).
     "quic-prev": os.environ.get("BENCH_QUIC_PREV_BIN", f"/home/{USER}/bench/bin/croc-quic-prev"),
+    # The croc-quic of E1 to E8, before any of the speed changes.
+    "quic-first": os.environ.get("BENCH_QUIC_FIRST_BIN", f"/home/{USER}/bench/bin/croc-quic-first"),
 }
 # UDP port of each croc-quic system's relay: every system talks to a relay of
 # its own build.
-QUIC_PORT = {"quic": 9009, "quic-reno": 9011, "quic-prev": 9013}
+QUIC_PORT = {"quic": 9009, "quic-reno": 9011, "quic-prev": 9013, "quic-first": 9017}
 GSO_PORT_OFFSET = 500
 RELAY_PASS = "bench-relay-pass"
 # System "quic-reno" is the croc-quic binary with both speed changes of
@@ -226,11 +231,63 @@ def keystream_file(path, size, label):
     os.replace(tmp, path)
 
 
+def compressible(workload):
+    """Text workloads are sent as a user would, without --no-compress."""
+    return str(workload) == "gosrc" or str(workload).startswith("jsonl:")
+
+
+@functools.lru_cache(maxsize=1)
+def gosrc_tar():
+    """The Go files of the installed Go distribution in one tar archive, the
+    same bytes on every host with that Go version."""
+    root = os.path.join(os.environ.get("GOROOT", "/usr/local/go"), "src")
+    paths = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files if f.endswith(".go"))
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for rel in paths:
+            with open(os.path.join(root, rel), "rb") as f:
+                data = f.read()
+            info = tarfile.TarInfo("src/" + rel)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def json_lines(size, seed):
+    """A web server's log: one JSON object per line."""
+    rng = random.Random(f"{seed}:jsonl")
+    agents = [f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/{v}.0.{rng.randrange(10000)}.{rng.randrange(200)} Safari/537.36" for v in range(118, 146)]
+    paths = ["/api/items", "/api/cart", "/api/search", "/login", "/static/app.js", "/static/site.css", "/img/banner"]
+    out, total, t = [], 0, 1_765_000_000_000
+    while total < size:
+        t += rng.randrange(40)
+        line = json.dumps({"ts": t, "ip": ".".join(str(rng.randrange(256)) for _ in range(4)), "method": rng.choice(["GET", "GET", "GET", "POST"]),
+                           "path": f"{rng.choice(paths)}/{rng.randrange(100000)}", "status": rng.choice([200] * 12 + [304, 404, 500]),
+                           "bytes": rng.randrange(200, 90000), "ms": round(rng.expovariate(1 / 35), 2), "session": f"{rng.getrandbits(64):016x}",
+                           "agent": rng.choice(agents)}) + "\n"
+        out.append(line)
+        total += len(line)
+    return "".join(out).encode()[:size]
+
+
+def text_file(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "wb") as out:
+        out.write(data)
+        evict(out, sync=True)
+    os.replace(path + ".tmp", path)
+
+
 def workload_files(workload, seed):
     """[(relative path, size)] of a workload. A workload is a single size
-    ("100MiB"), "N x SIZE", "mixed:N:MIN:MAX" (log-uniform sizes) or
-    "tree:DEPTH:FANOUT:FILES:SIZE" (a directory tree)."""
+    ("100MiB"), "N x SIZE", "mixed:N:MIN:MAX" (log-uniform sizes),
+    "tree:DEPTH:FANOUT:FILES:SIZE" (a directory tree), all of random bytes, or
+    text in one file: "gosrc" (gosrc_tar) or "jsonl:SIZE" (json_lines)."""
     w = str(workload)
+    if w == "gosrc":
+        return [("data.bin", len(gosrc_tar()))]
+    if w.startswith("jsonl:"):
+        return [("data.bin", parse_size(w.split(":")[1]))]
     if w.startswith("mixed:"):
         _, n, lo, hi = w.split(":")
         rng = random.Random(f"{seed}:{w}")
@@ -272,7 +329,10 @@ def ensure_dataset(workload, seed):
         manifest = {}
         for rel, size in files:
             path = os.path.join(base, rel) if len(files) > 1 else base + ".bin"
-            keystream_file(path, size, f"{seed}:{workload}:{rel}")
+            if compressible(workload):
+                text_file(path, gosrc_tar() if workload == "gosrc" else json_lines(size, seed))
+            else:
+                keystream_file(path, size, f"{seed}:{workload}:{rel}")
             digest = file_digest(path) if size <= 2 * 1024 * MiB else None
             manifest[rel] = {"size": size, "sha256": digest}
         with open(manifest_path, "w") as f:
@@ -776,7 +836,7 @@ def run_one(cfg, run, relays, batch_dir, rng):
     t_snd, t_rcv = os.path.join(tmp, "t-snd.jsonl"), os.path.join(tmp, "t-rcv.jsonl")
 
     code = code_phrase(rng)
-    common = ["--pass", RELAY_PASS, "--no-compress", "--pake", "auto"]
+    common = ["--pass", RELAY_PASS, "--pake", "auto"] + ([] if compressible(p["workload"]) else ["--no-compress"])
     extra_env = {}
     if system.startswith("quic"):
         trust = ["--ca-cert", os.path.join(WORK, "certs", "ca.pem")]

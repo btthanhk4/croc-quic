@@ -1,0 +1,91 @@
+{
+  "id": "OPT5",
+  "title": "Third round: packet loss on leg 2",
+  "hypotheses": [
+    "H3"
+  ],
+  "seed": 20270102,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "baseline",
+    "quic-first",
+    "quic-prev",
+    "quic"
+  ],
+  "defaults": {
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false,
+    "workload": "20MiB",
+    "rtt_ms": 20
+  },
+  "points": [
+    {
+      "loss_pct": 0.5,
+      "label": "rtt20-loss0.5"
+    },
+    {
+      "loss_pct": 1,
+      "label": "rtt20-loss1"
+    },
+    {
+      "loss_pct": 2,
+      "label": "rtt20-loss2"
+    },
+    {
+      "loss_pct": 5,
+      "label": "rtt20-loss5"
+    },
+    {
+      "rtt_ms": 100,
+      "loss_pct": 0,
+      "label": "rtt100-loss0"
+    },
+    {
+      "rtt_ms": 100,
+      "loss_pct": 1,
+      "label": "rtt100-loss1"
+    }
+  ],
+  "notes": [
+    "Same operating points as E3 and OPT1, with netem dropping single packets for every system (lab.py, GSO_MAX_SEGS). Batches made before that change lost fewer packets than configured.",
+    "quic-first is croc-quic as in E1 to E8, before any speed change. quic-prev is croc-quic at 2a783737, the state after the second round; quic is the build under test."
+  ],
+  "estimate": {
+    "runs": 288,
+    "operating_points": 6,
+    "seconds": 4941,
+    "hours": 1.37,
+    "per_cell_seconds": {
+      "baseline rtt100-loss0": 117,
+      "baseline rtt100-loss1": 451,
+      "baseline rtt20-loss0.5": 113,
+      "baseline rtt20-loss1": 133,
+      "baseline rtt20-loss2": 163,
+      "baseline rtt20-loss5": 221,
+      "quic rtt100-loss0": 117,
+      "quic rtt100-loss1": 451,
+      "quic rtt20-loss0.5": 113,
+      "quic rtt20-loss1": 133,
+      "quic rtt20-loss2": 163,
+      "quic rtt20-loss5": 221,
+      "quic-first rtt100-loss0": 117,
+      "quic-first rtt100-loss1": 451,
+      "quic-first rtt20-loss0.5": 113,
+      "quic-first rtt20-loss1": 133,
+      "quic-first rtt20-loss2": 163,
+      "quic-first rtt20-loss5": 221,
+      "quic-prev rtt100-loss0": 117,
+      "quic-prev rtt100-loss1": 451,
+      "quic-prev rtt20-loss0.5": 113,
+      "quic-prev rtt20-loss1": 133,
+      "quic-prev rtt20-loss2": 163,
+      "quic-prev rtt20-loss5": 221
+    },
+    "written": "2026-12-17T13:38:14+00:00"
+  }
+}

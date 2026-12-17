@@ -11,8 +11,8 @@ leg. Reported per run: croc's goodput, the bulk flows' goodput while croc's
 data phase lasted, and croc's share of the sum. A per-flow fair share for
 croc's 4 flows against the 4 bulk flows is one half.
 
-Systems as in bench.py: baseline (croc v11), quic-reno (croc-quic before the
-changes of 17/12) and quic.
+Systems as in bench.py: baseline (croc v11), quic-first (croc-quic before the
+speed changes), quic-prev (after the second round of them) and quic.
 """
 import argparse
 import datetime
@@ -86,7 +86,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=8)
     parser.add_argument("--queues", default="125,375", help="leg-2 queue limits in packets (85 packets = 1 BDP)")
-    parser.add_argument("--systems", default="baseline,quic-reno,quic")
+    parser.add_argument("--systems", default="baseline,quic-first,quic-prev,quic")
     parser.add_argument("--workload", default="50MiB")
     args = parser.parse_args()
     seed = 20261220
@@ -159,7 +159,7 @@ def summarise(out_dir):
     lines = ["| Hàng đợi (gói) | Hệ thống | lượt | croc (Mbit/s) | 4 luồng TCP khác (Mbit/s) | phần của croc (trung vị) | nhỏ nhất–lớn nhất |",
              "|---|---|---|---|---|---|---|"]
     for queue in sorted({r["queue"] for r in rows}):
-        for system in ("baseline", "quic-reno", "quic"):
+        for system in sorted({r["system"] for r in rows}, key=["baseline", "quic-reno", "quic-first", "quic-prev", "quic"].index):
             cell = [r for r in rows if r["queue"] == queue and r["system"] == system and r["success"] and r["croc_share"]]
             if not cell:
                 continue
