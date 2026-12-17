@@ -19,7 +19,7 @@ Quy ước nhãn như các tài liệu kiến trúc: **Code cho thấy** là đi
 
 **Code cho thấy:** `croc relay` có một cờ `--port` (UDP, mặc định 9009) (`src/cli/cli.go:156`). `server.run` mở đúng một listener QUIC trên địa chỉ đó (`src/tcp/tcp.go:255-288`). `quictransport.Listen` buộc một `net.UDPConn` vào một `quic.Transport` rồi gọi `Transport.Listen` với cấu hình TLS của relay (`src/quictransport/listener.go:55-90`).
 
-`StreamListener` biến các stream mà client mở thành `net.Conn`, trả ra theo thứ tự đến. Nhờ đó vòng `serve` vốn viết cho TCP chạy không đổi (`src/quictransport/listener.go:36-53`, `:111-162`, `src/tcp/tcp.go:311-434`). Mỗi kết nối QUIC có một goroutine `AcceptStream`; mỗi stream được bọc thành `StreamConn` và đẩy vào kênh chung.
+`StreamListener` biến các stream mà client mở thành `net.Conn`, trả ra theo thứ tự đến. Nhờ đó vòng `serve` vốn viết cho TCP chạy không đổi (`src/quictransport/listener.go:36-53`, `src/quictransport/listener.go:111-162`, `src/tcp/tcp.go:311-434`). Mỗi kết nối QUIC có một goroutine `AcceptStream`; mỗi stream được bọc thành `StreamConn` và đẩy vào kênh chung.
 
 So với croc v11 (5 listener TCP, cổng 9009–9013), relay chỉ cần mở một cổng UDP (H6). Bằng chứng đo nằm ở `benchmark/results/acceptance/` (AC-3).
 
@@ -27,7 +27,7 @@ So với croc v11 (5 listener TCP, cổng 9009–9013), relay chỉ cần mở m
 
 **Code cho thấy:**
 
-- Cả hai phía đặt `MinVersion: TLS 1.3` và `NextProtos: ["croc-quic/1"]` (`src/quictransport/trust.go:120-126`, `:200-207`). quic-go từ chối bắt tay khi ALPN không khớp.
+- Cả hai phía đặt `MinVersion: TLS 1.3` và `NextProtos: ["croc-quic/1"]` (`src/quictransport/trust.go:120-126`, `src/quictransport/trust.go:200-207`). quic-go từ chối bắt tay khi ALPN không khớp.
 - Relay trình chứng chỉ từ `--tls-cert`/`--tls-key`. Thiếu hai cờ này thì relay tự sinh chứng chỉ ECDSA P-256 tự ký và in vân tay SHA-256 của nó (`src/tcp/tcp.go:290-305`, `src/quictransport/trust.go:224-267`).
 - Client có ba chế độ tin cậy (`src/quictransport/trust.go:23-39`):
   1. mặc định: chứng chỉ phải chuỗi tới root của hệ thống;
@@ -53,7 +53,7 @@ So với croc v11 (5 listener TCP, cổng 9009–9013), relay chỉ cần mở m
 
 ### 1.4. Vòng đời kết nối phía client
 
-**Code cho thấy:** `Dialer` giữ một kết nối cho mỗi cặp (địa chỉ relay, tên máy chủ TLS). Mọi `DialStream` của một lượt truyền mở stream trên kết nối đó, nên một lượt truyền chỉ tốn một lần bắt tay QUIC (`src/quictransport/dialer.go:31-50`, `:118-201`). Hai lời gọi đồng thời chờ chung một lần dial. Kết nối đã chết được quên đi và dial lại một lần.
+**Code cho thấy:** `Dialer` giữ một kết nối cho mỗi cặp (địa chỉ relay, tên máy chủ TLS). Mọi `DialStream` của một lượt truyền mở stream trên kết nối đó, nên một lượt truyền chỉ tốn một lần bắt tay QUIC (`src/quictransport/dialer.go:31-50`, `src/quictransport/dialer.go:118-201`). Hai lời gọi đồng thời chờ chung một lần dial. Kết nối đã chết được quên đi và dial lại một lần.
 
 **Gọi relay sẵn.** `ConnectAhead` (`src/croc/relay_ahead.go`) bắt đầu bắt tay QUIC trong lúc người dùng còn gõ mã, hoặc trong lúc sender còn liệt kê tệp. Client của lượt truyền sau đó dùng lại đúng `Dialer` và kết nối ấy, nên mỗi client vẫn chỉ có một kết nối (AC-3).
 
@@ -67,7 +67,7 @@ So với croc v11 (5 listener TCP, cổng 9009–9013), relay chỉ cần mở m
 - Thành công (mã 0): đóng mọi stream bằng FIN, chờ relay kết thúc chúng (tối đa 3 s, `closeDrainTimeout`), rồi gửi CONNECTION_CLOSE mã 0 với lý do "transfer finished". Bước chờ này bảo đảm tin nhắn cuối của croc tới relay trước CONNECTION_CLOSE.
 - Mã khác 0: hủy mọi stream bằng RESET_STREAM/STOP_SENDING mang mã đó, rồi gửi CONNECTION_CLOSE cùng mã. Chuỗi lý do cố định ("cancelled by user", "peer left"…), không chứa bí mật (S-6, `src/croc/quic_streams.go:136-157`).
 
-Relay khi dừng gửi CONNECTION_CLOSE mã 4 ("relay shutting down") cho mọi kết nối, kể cả kết nối còn trong hàng chờ accept của quic-go. Nhờ vậy client biết ngay, không phải chờ hết idle timeout (`src/quictransport/listener.go:128-133`, `:174-202`).
+Relay khi dừng gửi CONNECTION_CLOSE mã 4 ("relay shutting down") cho mọi kết nối, kể cả kết nối còn trong hàng chờ accept của quic-go. Nhờ vậy client biết ngay, không phải chờ hết idle timeout (`src/quictransport/listener.go:128-133`, `src/quictransport/listener.go:174-202`).
 
 ## 2. Stream (D2, D3)
 
@@ -106,7 +106,7 @@ Client chờ relay đáp vì QUIC chỉ báo CONNECTION_CLOSE một lần: gói 
 
 **Khung gửi sớm.** Receiver gửi luôn hai khung dành cho peer (`handshake` và lời đề nghị PAKE) ngay sau yêu cầu vào phòng, không chờ relay trả lời (`handshakeDirect`, `earlyReceiverFrames`). Relay chỉ đọc đúng một khung trước khi ghép room, nên hai khung này nằm lại trong bộ đệm của stream và tới peer ngay khi room được ghép. Nếu relay từ chối, chúng bị bỏ cùng stream.
 
-Tên room là chuỗi hex của một digest dẫn xuất từ mã bí mật (`src/codephrase/codephrase.go:232`, `:265`), tách khỏi passphrase của PAKE giữa hai peer. Relay chỉ thấy digest này, không thấy mã (AC-7).
+Tên room là chuỗi hex của một digest dẫn xuất từ mã bí mật (`src/codephrase/codephrase.go:232`, `src/codephrase/codephrase.go:265`), tách khỏi passphrase của PAKE giữa hai peer. Relay chỉ thấy digest này, không thấy mã (AC-7).
 
 ### 3.2. Fast admission cho data stream
 
@@ -125,7 +125,7 @@ Fast admission chỉ bật khi relay được tạo kèm `tcp.WithFastAdmission`
 
 ### 3.3. Ghép room
 
-**Code cho thấy** (`src/tcp/tcp.go:132-177`, `:634-740`):
+**Code cho thấy** (`src/tcp/tcp.go:132-177`, `src/tcp/tcp.go:634-740`):
 
 - Peer đầu tiên tạo room và nhận "ok". Trong lúc chờ, relay gửi byte keep-alive `0x01` cho nó mỗi giây (`src/tcp/tcp.go:393-432`).
 - Peer thứ hai nhận "ok" và bắt đầu ống chép.
@@ -150,7 +150,7 @@ Ghép theo tên room, không theo stream ID hay thứ tự. Stream data `j` củ
 
 **Code cho thấy:**
 
-- Bắt tay relay thất bại thì stream bị đóng bằng `CloseGracefully` (qua `closeStreamWithCode`) với mã lý do (`src/tcp/tcp.go:353-375`, `:923-931`): sai mật khẩu relay → 2; hết hạn bắt tay → 5; mọi lỗi giao thức khác → 3. Lời đáp đã xếp hàng (ví dụ "bad password" đã mã hóa) vẫn tới client trước FIN; STOP_SENDING mang mã chặn dữ liệu tiếp theo. Stream chưa qua bắt tay không bao giờ được ghép, nên stream trên một kết nối chưa xác thực hoặc chưa ghép chỉ có thể kết thúc bằng mã 2, 3 hoặc 5 (S-10).
+- Bắt tay relay thất bại thì stream bị đóng bằng `CloseGracefully` (qua `closeStreamWithCode`) với mã lý do (`src/tcp/tcp.go:353-375`, `src/tcp/tcp.go:923-931`): sai mật khẩu relay → 2; hết hạn bắt tay → 5; mọi lỗi giao thức khác → 3. Lời đáp đã xếp hàng (ví dụ "bad password" đã mã hóa) vẫn tới client trước FIN; STOP_SENDING mang mã chặn dữ liệu tiếp theo. Stream chưa qua bắt tay không bao giờ được ghép, nên stream trên một kết nối chưa xác thực hoặc chưa ghép chỉ có thể kết thúc bằng mã 2, 3 hoặc 5 (S-10).
 - Giới hạn của relay đều có cờ (`src/cli/cli.go:154-171`, `src/tcp/defaults.go:5-28`):
 
 | Giới hạn | Mặc định | Vượt thì |
@@ -188,7 +188,7 @@ Hai giới hạn đầu nằm ở tầng QUIC, trước mọi giới hạn của
 
 Mỗi bên chỉ hoàn tất một nhánh và hủy trạng thái của nhánh kia, nên mỗi lượt chạy vẫn chỉ cho kẻ tấn công một lần đoán mã. Cả hai lời chào đều đã che mật khẩu như trước. Relay cắt trường `x` thì phiên quay về cách cũ; relay sửa nó thì bản ghi (transcript) lệch và phiên hỏng (`TestEarlyPQFrame`, `TestAlteredEarlyPQFrameFailsTheTransfer`).
 
-Receiver ghi nhận hai giá trị này (`src/croc/pq.go:61-83`) và dùng chúng thay cho `--streams`/`--chunk-size` của chính nó (`src/croc/quic_streams.go:75-85`, `:122-134`). Giá trị ngoài khoảng bị bỏ qua (`src/croc/quic_streams.go:25-40`, `:58-73`). `--no-multiplexing` nghĩa là 1 stream.
+Receiver ghi nhận hai giá trị này (`src/croc/pq.go:61-83`) và dùng chúng thay cho `--streams`/`--chunk-size` của chính nó (`src/croc/quic_streams.go:75-85`, `src/croc/quic_streams.go:122-134`). Giá trị ngoài khoảng bị bỏ qua (`src/croc/quic_streams.go:25-40`, `src/croc/quic_streams.go:58-73`). `--no-multiplexing` nghĩa là 1 stream.
 
 Phân phối chunk (D6): với mỗi tệp, `requestedChunkQueue` giao từng offset cho đúng một worker. Mỗi data stream có một worker lấy chunk tiếp theo từ hàng đợi chung (`src/croc/chunk_queue.go:13-31`). Stream nào nhanh thì lấy nhiều chunk hơn.
 
@@ -218,7 +218,7 @@ Giao thức của croc đi từng đơn vị dữ liệu một, mỗi đơn vị
 
 ### 4.3. Tiếp tục lượt truyền dở
 
-Tiếp tục lượt truyền dở (D5): giữ nguyên cơ chế của croc. Receiver tính dải chunk còn thiếu của tệp đang dở (`utils.MissingChunksFile`) và gửi cho sender trong yêu cầu; sender chỉ gửi các dải đó (`src/croc/croc.go:3105-3117`, `:2959-2964`). Dải chunk là dạng nén của bitmap trong D5. Độ tin cậy từng byte do QUIC lo; croc không gửi lại gì ở tầng ứng dụng.
+Tiếp tục lượt truyền dở (D5): giữ nguyên cơ chế của croc. Receiver tính dải chunk còn thiếu của tệp đang dở (`utils.MissingChunksFile`) và gửi cho sender trong yêu cầu; sender chỉ gửi các dải đó (`src/croc/croc.go:3105-3117`, `src/croc/croc.go:2959-2964`). Dải chunk là dạng nén của bitmap trong D5. Độ tin cậy từng byte do QUIC lo; croc không gửi lại gì ở tầng ứng dụng.
 
 ## 5. Mã lỗi ứng dụng (D7)
 
@@ -238,8 +238,8 @@ Tiếp tục lượt truyền dở (D5): giữ nguyên cơ chế của croc. Rec
 
 **Mã phải đi trên stream, không chỉ trên CONNECTION_CLOSE.** Relay ghép stream, không ghép kết nối. Khi một stream kết thúc bằng FIN, relay coi cặp stream đã xong sạch (mục 3.5), và mã trong CONNECTION_CLOSE tới sau không còn đường tới peer. Vì vậy, khi một lượt truyền kết thúc vì lỗi, mọi stream của nó, kể cả control stream, đóng bằng mã của lỗi thay vì FIN. `Dialer.FailWith(code)` (`src/quictransport/dialer.go:280-297`) đổi mọi `StreamConn.Close` từ lúc đó thành RESET_STREAM + STOP_SENDING với mã ấy; `ClearFailure` trả lại FIN cho lượt sau. croc gọi `FailWith` qua `setStreamCloseCode` (`src/croc/quic_streams.go:159-182`) ở hai chỗ, trước khi stream bị đóng:
 
-- khi `transfer()` trả về lỗi, trước khi đóng control stream rồi tới data stream (`src/croc/croc.go:2097-2104`, `:2026-2033`);
-- khi một worker báo lỗi qua `attempt.report`, trước khi report đóng control stream (`src/croc/croc.go:2014-2021`, `:644-649`). Lỗi mất data stream là ngoại lệ, vẫn đóng bằng FIN: peer có thể đã đi, hoặc lượt truyền vừa xong.
+- khi `transfer()` trả về lỗi, trước khi đóng control stream rồi tới data stream (`src/croc/croc.go:2097-2104`, `src/croc/croc.go:2026-2033`);
+- khi một worker báo lỗi qua `attempt.report`, trước khi report đóng control stream (`src/croc/croc.go:2014-2021`, `src/croc/croc.go:644-649`). Lỗi mất data stream là ngoại lệ, vẫn đóng bằng FIN: peer có thể đã đi, hoặc lượt truyền vừa xong.
 
 **Khi bên lỗi đã nói rõ lý do.** Lỗi mang mã 6 đi kèm tin nhắn `error` của croc trên control stream. Nếu tin đó đã gửi, control stream kết thúc bằng FIN thay vì RESET_STREAM, vì RESET_STREAM có thể hủy chính tin nhắn chưa tới. Bên kia đọc theo hai quy tắc, để không nhầm một peer đã bỏ cuộc với rớt mạng:
 
