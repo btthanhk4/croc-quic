@@ -81,6 +81,9 @@ var (
 
 // ServeLive runs one client of a live room until it leaves.
 func (h *Hub) ServeLive(ctx context.Context, name string, stream *quictransport.StreamConn) {
+	if conn := stream.QUICConn(); conn != nil {
+		conn.SetCongestionFlows(quictransport.LiveCongestionFlows)
+	}
 	c := newClient(ctx, stream)
 	defer c.cancel(nil)
 	kind, roomID, _ := strings.Cut(strings.TrimPrefix(name, RoomPrefix), ":")

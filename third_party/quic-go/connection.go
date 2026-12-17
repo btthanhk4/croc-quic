@@ -163,6 +163,8 @@ type Conn struct {
 
 	rttStats  *utils.RTTStats
 	connStats utils.ConnectionStats
+	// congestionFlows is read by the congestion controller (croc-quic patch).
+	congestionFlows atomic.Int32
 
 	cryptoStreamManager   *cryptoStreamManager
 	sentPacketHandler     ackhandler.SentPacketHandler
@@ -319,6 +321,7 @@ var newConnection = func(
 	)
 	s.preSetup(&w.pathReceiver)
 	s.rttStats.SetInitialRTT(rtt)
+	s.congestionFlows.Store(int32(s.config.CongestionFlows))
 	s.sentPacketHandler = ackhandler.NewSentPacketHandler(
 		0,
 		s.config.initialPacketSize(),
@@ -330,7 +333,7 @@ var newConnection = func(
 		s.perspective,
 		s.qlogger,
 		s.logger,
-		s.config.CongestionFlows,
+		&s.congestionFlows,
 	)
 	s.maxPayloadSizeEstimate.Store(uint32(estimateMaxPayloadSize(s.config.initialPacketSize())))
 	statelessResetToken := statelessResetter.GetStatelessResetToken(srcConnID)
@@ -457,6 +460,7 @@ var newClientConnection = func(
 			s.rttStats.SetInitialRTT(token.rtt)
 		}
 	}
+	s.congestionFlows.Store(int32(s.config.CongestionFlows))
 	s.sentPacketHandler = ackhandler.NewSentPacketHandler(
 		initialPacketNumber,
 		s.config.initialPacketSize(),
@@ -468,7 +472,7 @@ var newClientConnection = func(
 		s.perspective,
 		s.qlogger,
 		s.logger,
-		s.config.CongestionFlows,
+		&s.congestionFlows,
 	)
 	s.maxPayloadSizeEstimate.Store(uint32(estimateMaxPayloadSize(s.config.initialPacketSize())))
 	params := &wire.TransportParameters{
@@ -829,6 +833,12 @@ type ConnectionStats struct {
 	// can subsequently be received).
 	PacketsLost uint64
 }
+
+// SetCongestionFlows changes Config.CongestionFlows of a running connection.
+// It can be called concurrently with other connection operations.
+// croc-quic patch: a server learns what a connection carries only from its
+// first stream.
+func (c *Conn) SetCongestionFlows(n int) { c.congestionFlows.Store(int32(n)) }
 
 // ConnectionStats returns statistics about the connection.
 // It can be called concurrently with other connection operations.

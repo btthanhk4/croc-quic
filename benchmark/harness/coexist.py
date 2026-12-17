@@ -8,8 +8,8 @@ queue of leg 2 is finite, so loss comes from congestion only. Four bulk TCP
 flows (the kernel's default congestion control) run from the relay node to the
 receiver node; after 3 s croc sends a file through the relay over the same
 leg. Reported per run: croc's goodput, the bulk flows' goodput while croc's
-data phase lasted, and croc's share of the sum. croc v11 uses 4 TCP flows, so
-its share should be close to one half.
+data phase lasted, and croc's share of the sum. A per-flow fair share for
+croc's 4 flows against the 4 bulk flows is one half.
 
 Systems as in bench.py: baseline (croc v11), quic-reno (croc-quic before the
 changes of 17/12) and quic.

@@ -2,7 +2,7 @@
 # LS-AC2: one viewer behind a slow link, three healthy viewers, simulcast on.
 #   a) 600 kbit/s with 2% loss on relay -> weak viewer
 #   b) 200 kbit/s with 5% loss
-# Results: benchmark/results/livestream/ac2-<UTC>/.
+# AC2_CASES="b" runs one case only. Results: benchmark/results/livestream/ac2-<UTC>/.
 set -u
 export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -16,11 +16,12 @@ echo "commit $(git -C "$REPO" rev-parse HEAD)" > "$OUT/host.txt"
 for case in "a 600 2" "b 200 5"; do
   set -- $case
   name=$1 rate=$2 loss=$3
+  case " ${AC2_CASES:-a b} " in *" $name "*) ;; *) continue ;; esac
   port=$((19100 + RANDOM % 500))
   start_relay "$WORK" "$port"
   rm -f "$WORK/code"
   shape_rcv "$rate" "$loss"
-  echo "$(date -u +%T) case $name: ${rate} kbit/s, ${loss}% loss" | tee -a "$OUT/host.txt"
+  echo "$(date -u +%T) case $name: ${rate} kbit/s, ${loss}% loss ${RELAY_ENV:-}" | tee -a "$OUT/host.txt"
   qdiscs > "$OUT/$name-qdisc-before.txt"
   asuser cq-snd "$WORK/lb" host -relay 10.10.1.2:$port -pass "$WORK/pass" -pin "$PIN" -simulcast \
     -code-file "$WORK/code" -duration 110s -out "$OUT/$name-host.jsonl" &

@@ -1,6 +1,7 @@
 package congestion
 
 import (
+	"sync/atomic"
 	"testing"
 
 	"github.com/quic-go/quic-go/internal/protocol"
@@ -14,7 +15,9 @@ func TestRenoFlowsBackoff(t *testing.T) {
 		want  float64
 	}{{0, 0.7}, {1, 0.7}, {4, 0.925}} {
 		var rtt utils.RTTStats
-		c := NewRenoSender(&rtt, protocol.InitialPacketSize, tc.flows, nil)
+		var flows atomic.Int32
+		c := NewRenoSender(&rtt, protocol.InitialPacketSize, &flows, nil)
+		flows.Store(int32(tc.flows)) // after the start, as Conn.SetCongestionFlows does
 		before := c.GetCongestionWindow()
 		c.OnPacketSent(0, 1, protocol.InitialPacketSize, true)
 		c.OnCongestionEvent(1)

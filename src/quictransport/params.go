@@ -165,6 +165,10 @@ const (
 	LiveMaxIdleTimeout = 10 * time.Second
 	// LiveKeepAlivePeriod keeps the path busy below that timeout.
 	LiveKeepAlivePeriod = 3 * time.Second
+	// LiveCongestionFlows is CongestionFlows for every connection of a live
+	// room. Media has a fixed bitrate: when a path is too slow for it, pushing
+	// harder only adds queueing delay and drops more frames.
+	LiveCongestionFlows = 1
 )
 
 // LiveClientConfig is ClientConfig for a streamer or viewer of a live room.
@@ -174,17 +178,14 @@ func LiveClientConfig() *quic.Config {
 	conf.MaxIncomingUniStreams = LiveClientUniStreams
 	conf.MaxIdleTimeout = LiveMaxIdleTimeout
 	conf.KeepAlivePeriod = LiveKeepAlivePeriod
-	// A streamer's upload is one flow of media, not the data streams of a
-	// file transfer.
-	conf.CongestionFlows = 1
+	conf.CongestionFlows = LiveCongestionFlows
 	return conf
 }
 
 // LiveRelayConfig is RelayConfig for a relay that also serves live rooms. The
 // relay cannot tell a live client from a file transfer before its first
-// stream, so the configuration covers both kinds of client: the connections
-// to viewers also use CongestionFlows. They carry a stream of fixed bitrate,
-// so the emulation only matters when a viewer's path is congested.
+// stream, so the configuration covers both kinds of client. The relay sets
+// LiveCongestionFlows once a client has entered a live room.
 func LiveRelayConfig() *quic.Config {
 	conf := RelayConfig()
 	conf.EnableDatagrams = true

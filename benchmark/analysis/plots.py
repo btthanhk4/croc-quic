@@ -38,8 +38,10 @@ SYSTEMS = {
     "baseline": {"name": "croc v11.7.2 (TCP)", "color": "#257de0", "marker": "o"},
     "quic": {"name": "Croc-QUIC (1 kết nối × N stream)", "color": "#f47230", "marker": "s"},
     "quic-conns": {"name": "QUIC N kết nối × 1 stream", "color": "#00b894", "marker": "^"},
+    # OPT1, OPT2: croc-quic before the speed changes of 17/12.
+    "quic-reno": {"name": "croc-quic trước tối ưu", "color": "#00b894", "marker": "^"},
 }
-ORDER = ["baseline", "quic", "quic-conns"]
+ORDER = ["baseline", "quic-reno", "quic", "quic-conns"]
 
 plt.rcParams.update({
     "font.family": ["Segoe UI", "DejaVu Sans"],
@@ -254,6 +256,32 @@ def plot_e3(s):
                    "20 MiB, 100 Mbit/s, N = 4 · " + ci_note(s), has)]
 
 
+def plot_opt1(s):
+    """E3's loss sweep again, with croc-quic before and after the changes."""
+    cells = [c for c in s["cells"] if c["point"]["rtt_ms"] == 20]
+    losses = sorted({c["point"]["loss_pct"] for c in cells})
+    pos = {v: i for i, v in enumerate(losses)}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    old = SYSTEMS["quic"]
+    SYSTEMS["quic"] = dict(old, name="croc-quic sau tối ưu")
+    try:
+        for ax, metric, scale, title, unit in (
+                (axes[0], "goodput_data_mbit", 1.0, "Goodput theo mất gói", "Mbit/s"),
+                (axes[1], "t_total_ms", 1e-3, "Tổng thời gian theo mất gói", "giây")):
+            draw_lines(ax, series({"cells": cells}, metric, lambda c: pos[c["point"]["loss_pct"]], scale=scale))
+            categorical_x(ax, [f"{v:g}%" for v in losses])
+            ax.set_title(title)
+            ax.set_xlabel("mất gói trên chặng relay→receiver")
+            ax.set_ylabel(unit)
+            ax.set_ylim(bottom=0)
+            style(ax)
+        has = legend_below(fig, axes, 3)
+    finally:
+        SYSTEMS["quic"] = old
+    return [finish(fig, "OPT1", "opt1-loss", "OPT1 · Mất gói, trước và sau tối ưu",
+                   "20 MiB, RTT 20 ms, 100 Mbit/s, N = 4 · " + ci_note(s), has)]
+
+
 def plot_e4(s):
     x_of = lambda c: c["point"]["rate_mbit"]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
@@ -384,7 +412,7 @@ def plot_e8(s):
 
 
 PLOTTERS = {"E1": plot_e1, "E2": plot_e2, "E3": plot_e3, "E4": plot_e4, "E5": plot_e5, "E6": plot_e6,
-            "E7": plot_e7, "E8": plot_e8}
+            "E7": plot_e7, "E8": plot_e8, "OPT1": plot_opt1}
 
 
 def main():

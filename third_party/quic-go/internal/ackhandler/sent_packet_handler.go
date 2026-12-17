@@ -3,6 +3,7 @@ package ackhandler
 import (
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go/internal/congestion"
@@ -135,7 +136,7 @@ type sentPacketHandler struct {
 	lastMetrics qlog.MetricsUpdated
 	logger      utils.Logger
 
-	congestionFlows int // croc-quic patch, see Config.CongestionFlows
+	congestionFlows *atomic.Int32 // croc-quic patch, see Config.CongestionFlows
 }
 
 var _ SentPacketHandler = &sentPacketHandler{}
@@ -153,7 +154,7 @@ func NewSentPacketHandler(
 	pers protocol.Perspective,
 	qlogger qlogwriter.Recorder,
 	logger utils.Logger,
-	congestionFlows int,
+	congestionFlows *atomic.Int32,
 ) SentPacketHandler {
 	congestion := congestion.NewRenoSender(rttStats, initialMaxDatagramSize, congestionFlows, qlogger)
 

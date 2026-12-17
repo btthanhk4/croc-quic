@@ -2,6 +2,9 @@
 # namespaces made by benchmark/harness/lab.py: cq-snd 10.10.1.1, cq-rly
 # 10.10.1.2 / 10.10.2.2, cq-rcv 10.10.2.1; 5 ms delay on every egress).
 # Source it from ac2.sh and ac5.sh.
+for ns in cq-snd cq-rly cq-rcv; do
+  [ -e "/run/netns/$ns" ] || { echo "no $ns namespace: run 'sudo python3 benchmark/harness/lab.py up' first" >&2; exit 1; }
+done
 asuser() { local ns=$1; shift; sudo -n ip netns exec "$ns" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups "$@"; }
 # netem on one egress. A bottleneck buffer of about 300 ms at the given rate
 # (at least 10 packets of 1200 bytes); the lab's own limit of 25000 packets
@@ -17,11 +20,12 @@ cut_snd() { sudo -n ip netns exec cq-snd tc qdisc replace dev va-snd root netem 
 restore_snd() { sudo -n ip netns exec cq-snd tc qdisc replace dev va-snd root netem limit 25000 delay 5ms;
                 sudo -n ip netns exec cq-rly tc qdisc replace dev va-rly root netem limit 25000 delay 5ms; }
 qdiscs() { for x in "cq-snd va-snd" "cq-rly va-rly" "cq-rly vb-rly" "cq-rcv vb-rcv"; do set -- $x; echo "$1 $2: $(sudo -n ip netns exec $1 tc -s qdisc show dev $2 | tr '\n' ' ')"; done; }
+# RELAY_ENV adds variables to the relay, e.g. CROC_CONGESTION_FLOWS=1.
 start_relay() { # dir port
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=lab" \
     -keyout "$1/key.pem" -out "$1/cert.pem" 2>/dev/null
   openssl rand -hex 16 > "$1/pass"
-  asuser cq-rly "$1/lb" relay -listen "0.0.0.0:$2" -pass "$1/pass" -cert "$1/cert.pem" -key "$1/key.pem" > "$1/relay.out" 2>&1 &
+  asuser cq-rly env ${RELAY_ENV:-} "$1/lb" relay -listen "0.0.0.0:$2" -pass "$1/pass" -cert "$1/cert.pem" -key "$1/key.pem" > "$1/relay.out" 2>&1 &
   sleep 1
   PIN=$(grep -o "SHA-256 [0-9a-f]*" "$1/relay.out" | cut -d' ' -f2)
 }

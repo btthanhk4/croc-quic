@@ -1,6 +1,8 @@
 package congestion
 
 import (
+	"sync/atomic"
+
 	"github.com/quic-go/quic-go/internal/monotime"
 	"github.com/quic-go/quic-go/internal/protocol"
 	"github.com/quic-go/quic-go/internal/utils"
@@ -69,7 +71,8 @@ type renoSender struct {
 	qlogger   qlogwriter.Recorder
 
 	// flows is the number of Reno flows the sender emulates (croc-quic patch).
-	flows uint64
+	// The connection owns it and may change it at any time; nil means 1.
+	flows *atomic.Int32
 }
 
 var _ SendAlgorithm = &renoSender{}
@@ -78,7 +81,7 @@ var _ SendAlgorithm = &renoSender{}
 func NewRenoSender(
 	rttStats *utils.RTTStats,
 	initialMaxDatagramSize protocol.ByteCount,
-	flows int,
+	flows *atomic.Int32,
 	qlogger qlogwriter.Recorder,
 ) *renoSender {
 	c := newRenoSender(
@@ -87,10 +90,16 @@ func NewRenoSender(
 		initialCongestionWindow*initialMaxDatagramSize,
 		qlogger,
 	)
-	if flows > 1 {
-		c.flows = uint64(flows)
-	}
+	c.flows = flows
 	return c
+}
+
+// emulatedFlows returns the number of Reno flows to emulate, at least 1.
+func (c *renoSender) emulatedFlows() uint64 {
+	if c.flows == nil {
+		return 1
+	}
+	return uint64(max(1, c.flows.Load()))
 }
 
 func newRenoSender(
@@ -109,7 +118,6 @@ func newRenoSender(
 		pacer:                    newPacer(initialMaxDatagramSize),
 		qlogger:                  qlogger,
 		maxDatagramSize:          initialMaxDatagramSize,
-		flows:                    1,
 	}
 	if c.qlogger != nil {
 		c.lastState = qlog.CongestionStateSlowStart
@@ -208,7 +216,8 @@ func (c *renoSender) OnCongestionEvent(packetNumber protocol.PacketNumber) {
 	c.maybeQlogStateChange(qlog.CongestionStateRecovery)
 
 	// An ensemble of n flows loses one flow's share: (n-1+beta)/n.
-	beta := (float64(c.flows) - 1 + renoBeta) / float64(c.flows)
+	flows := float64(c.emulatedFlows())
+	beta := (flows - 1 + renoBeta) / flows
 	c.congestionWindow = protocol.ByteCount(float64(c.congestionWindow) * beta)
 	if minCwnd := c.minCongestionWindow(); c.congestionWindow < minCwnd {
 		c.congestionWindow = minCwnd
@@ -275,7 +284,7 @@ func (c *renoSender) maybeIncreaseCwnd(priorInFlight protocol.ByteCount) {
 	c.maybeQlogStateChange(qlog.CongestionStateCongestionAvoidance)
 	c.numAckedPackets++
 	// n flows each add one packet per round trip.
-	if c.numAckedPackets*c.flows >= uint64(c.congestionWindow/c.maxDatagramSize) {
+	if c.numAckedPackets*c.emulatedFlows() >= uint64(c.congestionWindow/c.maxDatagramSize) {
 		c.congestionWindow += c.maxDatagramSize
 		c.numAckedPackets = 0
 	}
