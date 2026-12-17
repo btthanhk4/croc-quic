@@ -9,7 +9,7 @@
   "runs": 10,
   "systems": [
     "baseline",
-    "quic-prev",
+    "quic-first",
     "quic"
   ],
   "defaults": {
@@ -29,7 +29,7 @@
   ],
   "notes": [
     "The operating point gso-on of E7 with a smaller file.",
-    "quic-prev is croc-quic at 2a783737, the state after the second round; quic is the build under test.",
+    "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test.",
     "The three nodes share 2 vCPUs, so goodput measures the CPU cost and not the link (see E7)."
   ],
   "estimate": {

@@ -115,14 +115,14 @@ COMPARISONS = {
     # Speed changes of 17/12: quic-reno is croc-quic before them.
     "OPT1": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
     "OPT2": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
-    # Third round: quic-prev is croc-quic after the second one.
-    "OPT4": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    # Third round: quic-first is croc-quic as in E1 to E8, quic-prev the state after the second round.
+    "OPT4": {"systems": [("quic-first", "quic"), ("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
     "OPT5": {"systems": [("quic-prev", "quic"), ("quic-first", "quic"), ("baseline", "quic"), ("quic-first", "quic-prev"),
                          ("baseline", "quic-prev"), ("baseline", "quic-first")]},
-    "OPT6": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
-    "OPT7": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
-    "OPT8": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
-    "OPT9": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT6": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT7": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT8": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
+    "OPT9": {"systems": [("quic-first", "quic"), ("baseline", "quic"), ("baseline", "quic-first")]},
 }
 DEFAULT_COMPARISONS = {"systems": [("baseline", "quic")]}
 

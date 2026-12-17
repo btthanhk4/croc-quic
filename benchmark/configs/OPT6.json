@@ -9,7 +9,7 @@
   "runs": 10,
   "systems": [
     "baseline",
-    "quic-prev",
+    "quic-first",
     "quic"
   ],
   "defaults": {
@@ -52,7 +52,7 @@
     }
   ],
   "notes": [
-    "quic-prev is croc-quic at 2a783737, the state after the second round; quic is the build under test.",
+    "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test.",
     "The 200-file mixed set (827.6 MiB, the same files as in E8) runs 1 warm-up + 6 runs."
   ],
   "estimate": {

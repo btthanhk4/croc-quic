@@ -9,7 +9,7 @@
   "runs": 10,
   "systems": [
     "baseline",
-    "quic-prev",
+    "quic-first",
     "quic"
   ],
   "defaults": {
@@ -34,7 +34,7 @@
   ],
   "notes": [
     "An end-to-end RTT of 290 ms is two clients in Vietnam and a relay in Sydney.",
-    "quic-prev is croc-quic at 2a783737, the state after the second round; quic is the build under test."
+    "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test."
   ],
   "estimate": {
     "runs": 72,

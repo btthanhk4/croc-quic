@@ -9,7 +9,7 @@
   "runs": 10,
   "systems": [
     "baseline",
-    "quic-prev",
+    "quic-first",
     "quic"
   ],
   "defaults": {
@@ -40,7 +40,7 @@
   "notes": [
     "The only experiment without --no-compress: every other workload is random bytes. gosrc is a tar archive of the Go files of the installed Go distribution, jsonl a synthetic web server log.",
     "Goodput counts the bytes of the file, not those on the wire.",
-    "quic-prev is croc-quic at 2a783737, the state after the second round; quic is the build under test."
+    "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test."
   ],
   "estimate": {
     "runs": 108,

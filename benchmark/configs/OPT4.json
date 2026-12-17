@@ -9,6 +9,7 @@
   "runs": 10,
   "systems": [
     "baseline",
+    "quic-first",
     "quic-prev",
     "quic"
   ],
@@ -94,7 +95,7 @@
     }
   ],
   "notes": [
-    "quic-prev is croc-quic at 2a783737, the state after the second round (OPT1 to OPT3); quic is the build under test.",
+    "quic-first is croc-quic as in E1 to E8, before any speed change. quic-prev is croc-quic at 2a783737, the state after the second round (OPT1 to OPT3); quic is the build under test.",
     "t_total_ms ends when the receiver has verified the file, t_sender_exit_ms and t_receiver_exit_ms when the commands return; T0 is the dial of the party that comes second.",
     "Points with first = snd: the sender waits in its room and the receiver comes later, as in real use. The others keep the order of E1 to E8."
   ],
