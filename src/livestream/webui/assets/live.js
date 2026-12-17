@@ -12,6 +12,7 @@ const pageOpenWall = Date.now();
 
 let ws = null;
 let role = null;
+let over = false; // the broadcast has ended, or could not start
 
 function setStatus(text) { $('status').textContent = text; }
 function setBadge(state) {
@@ -24,7 +25,11 @@ function connect() {
   ws = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(TOKEN)}`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => setStatus('Đã nối với croc');
-  ws.onclose = () => { setStatus('Mất kết nối với croc (cửa sổ dòng lệnh đã đóng?)'); setBadge('off'); };
+  ws.onclose = () => {
+    setBadge('off');
+    // croc exits when the broadcast ends: keep the reason on the status line.
+    if (!over) setStatus('Mất kết nối với croc (cửa sổ dòng lệnh đã đóng?)');
+  };
   ws.onmessage = (ev) => {
     if (typeof ev.data === 'string') {
       let m;
@@ -73,6 +78,7 @@ function onState(state, reason) {
     source_switched: 'Streamer vừa đổi nguồn', ended: 'Buổi live đã kết thúc', error: 'Lỗi',
   }[state] || state;
   setStatus(reason ? `${text}: ${reason}` : text);
+  if (state === 'ended' || state === 'error') over = true;
   if (state !== 'source_switched') setBadge(state === 'ended' || state === 'error' ? 'off' : state);
   if (role === 'viewer') player.onState(state);
   if (role === 'host') studio.onState(state);
