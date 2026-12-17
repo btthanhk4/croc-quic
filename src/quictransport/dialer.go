@@ -208,7 +208,11 @@ func (d *Dialer) connection(ctx context.Context, key, address, serverName string
 		select {
 		case <-entry.done:
 		case <-ctx.Done():
-			return nil, false, ctx.Err()
+			err := ctx.Err()
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = describeDialError(address, err)
+			}
+			return nil, false, err
 		}
 		if entry.err != nil {
 			return nil, false, entry.err

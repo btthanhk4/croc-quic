@@ -628,6 +628,27 @@ func TestUnreachableRelayErrorNamesUDP(t *testing.T) {
 		t.Fatalf("error = %v, want one that names UDP and rules out a TCP fallback", err)
 	}
 
+	// The same holds for a stream that waits for a connection opened ahead.
+	ahead, stop := context.WithCancel(context.Background())
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		_ = d.Connect(ahead, silent.LocalAddr().String(), "127.0.0.1")
+	}()
+	for waiting := false; !waiting; time.Sleep(time.Millisecond) {
+		d.mu.Lock()
+		waiting = len(d.conns) > 0
+		d.mu.Unlock()
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = d.DialStream(ctx, silent.LocalAddr().String(), "127.0.0.1")
+	if err == nil || !strings.Contains(err.Error(), "UDP") || !strings.Contains(err.Error(), "does not fall back to TCP") {
+		t.Fatalf("error while the connection opens = %v, want one that names UDP and rules out a TCP fallback", err)
+	}
+	stop()
+	<-opened
+
 	if testing.Short() {
 		t.Skip("the handshake timeout check takes HandshakeIdleTimeout")
 	}
