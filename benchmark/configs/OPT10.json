@@ -1,0 +1,42 @@
+{
+  "id": "OPT10",
+  "title": "Third round: the delivered build against the measured one",
+  "hypotheses": [],
+  "seed": 20270107,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+    "quic-prev",
+    "quic"
+  ],
+  "defaults": {
+    "loss_pct": 0,
+    "rate_mbit": 100,
+    "parallel": 4,
+    "chunk_size": 32768,
+    "offload": false,
+    "gso": false,
+    "workload": "64KiB",
+    "rtt_ms": 100
+  },
+  "points": [
+    {
+      "workload": "64KiB",
+      "label": "64KiB-rtt100"
+    },
+    {
+      "workload": "50MiB",
+      "rtt_ms": 20,
+      "label": "50MiB-rtt20"
+    },
+    {
+      "workload": "10MiB",
+      "loss_pct": 1,
+      "label": "10MiB-rtt100-loss1"
+    }
+  ],
+  "notes": [
+    "OPT3 to OPT9 ran on the build of commit d759773e (quic-prev here). The delivered build (quic here) adds the two-round-trip join of the livestream, which touches the relay client in src/tcp but not the file transfer. This experiment checks that file transfers are the same.",
+    "Expected: no difference in any cell."
+  ]
+}
