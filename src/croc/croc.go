@@ -277,20 +277,24 @@ type Client struct {
 	dataAEAD               cipher.AEAD
 
 	// tcp connections
-	connectionsMu              sync.RWMutex
-	conn                       []*comm.Comm
-	baseRoomName               string
-	pakePassphrase             string
-	pakeInitiator              []byte
-	pakeResponder              []byte
-	pakeCurve                  string
-	pakeKeys                   pakekey.Keys
-	pakeConfirmationPending    bool
-	activePAKE                 pakekey.Mode
-	pakeUpgradeBinding         string
-	pakeUpgradeRequested       bool
-	pqInitiator                *pakekey.PQInitiator
-	pqResponder                *pakekey.PQResponder
+	connectionsMu           sync.RWMutex
+	conn                    []*comm.Comm
+	baseRoomName            string
+	pakePassphrase          string
+	pakeInitiator           []byte
+	pakeResponder           []byte
+	pakeCurve               string
+	pakeKeys                pakekey.Keys
+	pakeConfirmationPending bool
+	activePAKE              pakekey.Mode
+	pakeUpgradeBinding      string
+	pakeUpgradeRequested    bool
+	pqInitiator             *pakekey.PQInitiator
+	pqResponder             *pakekey.PQResponder
+	pqEarly                 *earlyPQ
+	// peerPakeStarted: Receive already sent the first PAKE message, with the
+	// relay admission (startPeerPake).
+	peerPakeStarted            bool
 	peerSAS                    bool
 	sasVerified                bool
 	sasPending                 bool
@@ -622,8 +626,10 @@ type transferAttemptState struct {
 	dataWorkers    sync.WaitGroup
 	errc           chan error
 	control        *comm.Comm
-	once           sync.Once
-	tailcat        tailcatAttemptState
+	// reader, if set, is the only reader of the control stream.
+	reader  *controlReader
+	once    sync.Once
+	tailcat tailcatAttemptState
 	// failStreams, if set, runs before report closes the control stream, so
 	// that in croc-quic the close carries the error's code (D7), not a FIN.
 	failStreams func(error)
@@ -851,6 +857,8 @@ func (c *Client) resetForReconnectAttempt(attempt int) error {
 	c.activePAKE = ""
 	c.pakeUpgradeBinding = ""
 	c.pakeUpgradeRequested = false
+	c.peerPakeStarted = false
+	c.dropDataConnections()
 	c.pakeInitiator = nil
 	c.pakeResponder = nil
 	c.pakeCurve = ""
@@ -1952,8 +1960,19 @@ func (c *Client) Receive() (err error) {
 	}
 	defer c.closeReceiveFilesystem()
 	c.setReceiveStatus(receiveStatusConnecting)
-	route, err := c.connectReceiverPublicRelayControl(c.stop.ctx, c.Options.RelayAddress6, c.Options.RelayAddress)
+	// The header and the first PAKE message follow the relay admission at
+	// once: waiting for its answer would cost a round trip to the relay.
+	early, err := c.earlyReceiverFrames()
 	if err != nil {
+		return err
+	}
+	route, err := c.connectReceiverPublicRelayControl(c.stop.ctx, early, c.Options.RelayAddress6, c.Options.RelayAddress)
+	if err != nil {
+		if code, ended := peerEndedTransfer(err); ended {
+			// The sender refused the PAKE message that went out with the
+			// relay admission.
+			return fmt.Errorf("the peer ended the transfer (%s): %w", code, err)
+		}
 		err = fmt.Errorf("could not connect to %s: %w", c.Options.RelayAddress, err)
 		log.Debug(err)
 		return
@@ -1967,9 +1986,15 @@ func (c *Client) Receive() (err error) {
 	log.Debugf("receiver connection established: %+v", c.connection(0))
 	log.Debugf("banner: %s", route.banner)
 
-	if err = c.connection(0).Send(handshakeRequest); err != nil {
-		log.Errorf("handshake send error: %v", err)
+	if !route.earlySent {
+		for _, frame := range early {
+			if err = c.connection(0).Send(frame); err != nil {
+				log.Errorf("handshake send error: %v", err)
+				break
+			}
+		}
 	}
+	c.peerPakeStarted = len(early) > 1
 	// The sender alone decides how many data streams carry chunks (its
 	// --streams value, announced in its PAKE features), and the receiver
 	// opens the same number, see dataStreamCount.
@@ -2063,44 +2088,16 @@ func (c *Client) transfer() (err error) {
 		}
 	}
 
-	type controlResult struct {
-		data []byte
-		err  error
-	}
-	frames := make(chan controlResult)
-	readRequests := make(chan struct{})
-	readPending := false
-	readerStop := make(chan struct{})
-	readerDone := make(chan struct{})
-	go func() {
-		defer close(readerDone)
-		for {
-			select {
-			case <-readRequests:
-			case <-readerStop:
-				return
-			}
-			data, receiveErr := attempt.control.Receive()
-			if receiveErr != nil {
-				cancelAttempt(transferDisconnectError{err: receiveErr})
-			}
-			select {
-			case frames <- controlResult{data, receiveErr}:
-			case <-readerStop:
-				return
-			}
-			if receiveErr != nil {
-				return
-			}
-		}
-	}()
+	attempt.reader = newControlReader(attempt.control, func(err error) {
+		cancelAttempt(transferDisconnectError{err: err})
+	})
 	defer func() {
-		close(readerStop)
+		close(attempt.reader.stop)
 		// This runs before the cleanup registered above, and the control
 		// stream must carry the reason too (D7).
 		c.setStreamCloseCode(err)
 		attempt.control.Close()
-		<-readerDone
+		<-attempt.reader.done
 	}()
 	// The control owner serializes both peer messages and bundle worker results.
 controlLoop:
@@ -2112,13 +2109,10 @@ controlLoop:
 		}
 		var data []byte
 		var done bool
-		if !readPending {
-			readRequests <- struct{}{}
-			readPending = true
-		}
+		attempt.reader.request()
 		select {
-		case frame := <-frames:
-			readPending = false
+		case frame := <-attempt.reader.frames:
+			attempt.reader.pending = false
 			data, err = frame.data, frame.err
 		case decision := <-attempt.sasDecisions:
 			if err = c.processSASDecision(decision, attempt); err != nil {
@@ -2550,15 +2544,20 @@ func (c *Client) processMessagePake(m message.Message, attempt *transferAttemptS
 	if !c.Options.IsSender {
 		c.setReceiveStatus(receiveStatusAuthenticatingCode)
 	}
-	if handled, selectErr := c.selectPeerPake(m); handled || selectErr != nil {
+	if handled, selectErr := c.selectPeerPake(m, attempt); handled || selectErr != nil {
 		return selectErr
+	}
+	if c.answersEarlyPQ(m) {
+		c.adoptEarlyPQ()
 	}
 	if err := c.requireTransferPakeVersion(m.Version); err != nil {
 		return err
 	}
 	if c.transferPakeMode() == pakekey.ModePQ {
-		return c.processMessagePQ(m)
+		return c.processMessagePQ(m, attempt)
 	}
+	// The sender chose SPAKE2: the PQ exchange in the offer ends here.
+	c.dropEarlyPQ()
 	c.recordPeerFeatures(m.Features)
 	if c.pakeConfirmationPending || c.Key != nil {
 		return pakeHandshakeError{err: fmt.Errorf("unexpected duplicate PAKE payload")}
@@ -2636,6 +2635,7 @@ func (c *Client) processMessagePake(m message.Message, attempt *transferAttemptS
 		if err != nil {
 			return pakeHandshakeError{err: err}
 		}
+		return c.sendEarlySASInit(attempt)
 	}
 	return nil
 }
@@ -2702,6 +2702,12 @@ func (c *Client) processMessagePakeConfirm(m message.Message, attempt *transferA
 	return c.beginSAS(attempt)
 }
 
+// activateRelayDataChannels opens the data streams and lets the transfer go on
+// meanwhile. Each stream takes a round trip to the relay, and the metadata
+// and the first file request, which travel on the control stream, take longer
+// than that: a stream that is still missing when the first chunk is due joins
+// the transfer when it opens, as the streams of a relay ramp do. A stream that
+// cannot be opened ends the attempt.
 func (c *Client) activateRelayDataChannels(attempt *transferAttemptState) (err error) {
 	count := c.dataStreamCount()
 	log.Debugf("opening %d QUIC data streams", count)
@@ -2709,12 +2715,24 @@ func (c *Client) activateRelayDataChannels(attempt *transferAttemptState) (err e
 	for i := range indices {
 		indices[i] = i
 	}
-	if err := c.openRelayChannels(attempt, indices, !c.Options.IsSender); err != nil {
-		return err
-	}
 	c.selectedDataTransport.Store(selectedTransportRelay)
 	attempt.finishTailcatSetup()
+	go func() {
+		if err := c.openRelayChannels(attempt, indices, !c.Options.IsSender); err != nil {
+			attempt.reportUnlessFinished(err)
+		}
+	}()
 	return c.finishDataTransportActivation()
+}
+
+// reportUnlessFinished is report for work that may outlive the attempt: a
+// failure that the end of the attempt causes is not an error of the transfer.
+func (a *transferAttemptState) reportUnlessFinished(err error) {
+	a.dataMu.Lock()
+	defer a.dataMu.Unlock()
+	if !a.dataClosed {
+		a.report(err)
+	}
 }
 
 func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []int, startReceive bool) (err error) {
@@ -2728,6 +2746,11 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 		return fmt.Errorf("bad relay address %s: %w", relayControlAddress, err)
 	}
 
+	// The streams belong to this attempt: its end also ends the opening.
+	dialContext := c.stop.ctx
+	if attempt.ctx != nil {
+		dialContext = attempt.ctx
+	}
 	errc := make(chan error, len(indices))
 	wg.Add(len(indices))
 	for _, index := range indices {
@@ -2744,7 +2767,7 @@ func (c *Client) openRelayDataChannels(attempt *transferAttemptState, indices []
 			server := relayControlAddress
 			log.Debugf("opening data stream %d to %s", j, server)
 			dataConn, _, _, fast, connErr := tcp.ConnectToTCPServerWithCapabilityContext(
-				c.stop.ctx,
+				dialContext,
 				server,
 				c.Options.RelayPassword,
 				fmt.Sprintf("%s-%d", c.Options.RoomName, j),

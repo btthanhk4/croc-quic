@@ -30,6 +30,7 @@ type sasDecision struct {
 // decision to the attempt; it never writes to the control connection.
 type sasAttemptState struct {
 	root, sessionID, nonce, peerCommit                                []byte
+	initSent                                                          bool
 	started, complete, initialized, revealed, peerResult, localResult bool
 	peerConfirm, peerApproved, localApproved                          bool
 	timer                                                             *time.Timer
@@ -70,6 +71,17 @@ func (c *Client) beginSAS(a *transferAttemptState) error {
 	}
 	s.started = true
 	c.sasPending = true
+	s.timer = time.AfterFunc(30*time.Second, func() { a.report(errors.New("SAS initialization/reveal timed out")) })
+	if s.initSent {
+		return nil
+	}
+	return c.sendSASInit(a, c.Key)
+}
+
+// sendSASInit commits this side to its nonce and says whether it asks for the
+// comparison of words.
+func (c *Client) sendSASInit(a *transferAttemptState, key []byte) error {
+	s := &a.sas
 	s.nonce = make([]byte, 32)
 	if _, err := rand.Read(s.nonce); err != nil {
 		return fmt.Errorf("SAS randomness: %w", err)
@@ -79,11 +91,26 @@ func (c *Client) beginSAS(a *transferAttemptState) error {
 	if err != nil {
 		return err
 	}
-	s.timer = time.AfterFunc(30*time.Second, func() { a.report(errors.New("SAS initialization/reveal timed out")) })
-	return message.Send(a.control, c.Key, message.Message{
+	s.initSent = true
+	return message.Send(a.control, key, message.Message{
 		Type: message.TypeSASInit, Version: sas.Version, Message: sas.Format,
 		Bytes: commit, Bytes2: s.sessionID, Num: int(sas.Flag(c.Options.Confirm)[0]),
 	})
+}
+
+// sendEarlySASInit sends the receiver's SAS message right behind its key
+// confirmation, instead of after the sender's, so that the sender can go on
+// as soon as it has checked the confirmation. The message is encrypted with
+// the key that the confirmation vouches for, reveals only a commitment, and is
+// the first SAS message of either side: the order that the comparison relies
+// on (both commitments before any nonce) does not change. The sender reads it
+// after the confirmation, whatever its version.
+func (c *Client) sendEarlySASInit(a *transferAttemptState) error {
+	if a == nil || a.control == nil || !c.peerSAS || len(c.pakeKeys.SASRoot) != 32 || len(c.pakeKeys.SessionID) != 32 {
+		return nil
+	}
+	a.sas.root, a.sas.sessionID = c.pakeKeys.SASRoot, c.pakeKeys.SessionID
+	return c.sendSASInit(a, c.pakeKeys.EncryptionKey)
 }
 
 func (c *Client) processSASMessage(m message.Message, a *transferAttemptState) error {

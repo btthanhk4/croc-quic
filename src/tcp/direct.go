@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -95,8 +96,10 @@ func (s *server) directHandshake(c *comm.Comm, request directAdmissionRequest, s
 	return handshakeResult{room: request.Room, plain: true}, nil
 }
 
-// handshakeDirect is the client side of direct admission.
-func handshakeDirect(c *comm.Comm, password, room string) (banner, ipaddr, capability string, err error) {
+// handshakeDirect is the client side of direct admission. The early frames,
+// meant for the peer in the room, follow the request without waiting for the
+// relay's answer; they stay in the stream until the relay pairs the room.
+func handshakeDirect(c *comm.Comm, password, room string, early [][]byte) (banner, ipaddr, capability string, earlySent bool, err error) {
 	request, err := encodeDirectAdmissionRequest(password, room)
 	if err != nil {
 		return
@@ -105,11 +108,29 @@ func handshakeDirect(c *comm.Comm, password, room string) (banner, ipaddr, capab
 	if err = c.Send(request); err != nil {
 		return
 	}
+	earlySent = len(early) > 0
+	for _, frame := range early {
+		if sendErr := c.Send(frame); sendErr != nil {
+			// The relay has refused the request already; its answer or the
+			// end of the stream, read below, tells why.
+			log.Debugf("sending early frames: %v", sendErr)
+			earlySent = false
+			break
+		}
+	}
 	data, err := c.Receive()
-	if err != nil {
+	if errors.Is(err, io.EOF) {
 		// An older relay reads the request as the start of its PAKE, fails
-		// and closes the stream.
+		// and finishes the stream without an answer.
 		err = fmt.Errorf("%w: %v", ErrDirectAdmissionUnsupported, err)
+		return
+	}
+	if err != nil {
+		// Anything else is no sign of an older relay. In particular a reset
+		// comes from the peer: the relay paired the room, the peer read the
+		// early frames and refused them (for example a PAKE mode it does not
+		// accept) before this side had the relay's answer. Joining the room
+		// again would wait for a peer that has gone.
 		return
 	}
 	if !strings.Contains(string(data), "|||") {

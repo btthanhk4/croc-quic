@@ -3,6 +3,7 @@ package croc
 import (
 	"context"
 	"net"
+	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/progressbar/v3"
@@ -120,6 +121,17 @@ func (c *Client) installRelayDataConnection(index int, connection *comm.Comm) bo
 	return true
 }
 
+// dropDataConnections forgets the (closed) data streams of an ended attempt,
+// so that the next one, which starts before its own streams are open, does
+// not write to them.
+func (c *Client) dropDataConnections() {
+	c.connectionsMu.Lock()
+	defer c.connectionsMu.Unlock()
+	for i := 1; i < len(c.conn); i++ {
+		c.conn[i] = nil
+	}
+}
+
 func (c *Client) connectionsSnapshot() []*comm.Comm {
 	c.connectionsMu.RLock()
 	defer c.connectionsMu.RUnlock()
@@ -145,6 +157,76 @@ func (c *Client) replaceDataConnections(raw []net.Conn) {
 	}
 	for i, connection := range raw {
 		c.conn[i+1] = comm.New(connection)
+	}
+}
+
+type controlFrame struct {
+	data []byte
+	err  error
+}
+
+// controlReader reads the control stream for the control loop, one frame per
+// request, so that the loop can also wait for its workers. A frame that the
+// loop gave up waiting for stays pending and is the next one it gets. Only the
+// control owner calls request and receive.
+type controlReader struct {
+	frames     chan controlFrame
+	requests   chan struct{}
+	pending    bool
+	stop, done chan struct{}
+}
+
+func newControlReader(control *comm.Comm, onError func(error)) *controlReader {
+	r := &controlReader{
+		frames:   make(chan controlFrame),
+		requests: make(chan struct{}),
+		stop:     make(chan struct{}),
+		done:     make(chan struct{}),
+	}
+	go func() {
+		defer close(r.done)
+		for {
+			select {
+			case <-r.requests:
+			case <-r.stop:
+				return
+			}
+			data, err := control.Receive()
+			if err != nil {
+				onError(err)
+			}
+			select {
+			case r.frames <- controlFrame{data, err}:
+			case <-r.stop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return r
+}
+
+// request starts reading the next frame unless a read is already pending.
+func (r *controlReader) request() {
+	if !r.pending {
+		r.requests <- struct{}{}
+		r.pending = true
+	}
+}
+
+// receive waits for the next frame until deadline.
+func (r *controlReader) receive(deadline time.Time) ([]byte, error) {
+	r.request()
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case frame := <-r.frames:
+		r.pending = false
+		return frame.data, frame.err
+	case <-timer.C:
+		return nil, context.DeadlineExceeded
 	}
 }
 

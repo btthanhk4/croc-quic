@@ -78,6 +78,6 @@ func TestLegacyRelayLookupHonorsCancellation(t *testing.T) {
 	defer cancelClients(client)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = client.connectReceiverPublicRelayControl(ctx)
+	_, err = client.connectReceiverPublicRelayControl(ctx, nil)
 	require.ErrorIs(t, err, context.Canceled)
 }
