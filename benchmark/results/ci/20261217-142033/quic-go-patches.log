@@ -1,0 +1,3 @@
+ok  	github.com/quic-go/quic-go/internal/congestion	1.012s
+ok  	github.com/quic-go/quic-go/internal/ackhandler	1.011s
+ok  	github.com/quic-go/quic-go/internal/udp	1.065s
