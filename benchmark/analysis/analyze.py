@@ -66,6 +66,10 @@ METRICS = {
     "t_pake_ms": ("ms", "lower", True),
     "t_first_byte_ms": ("ms", "lower", True),
     "t_data_ms": ("ms", "lower", True),
+    "t_sender_exit_ms": ("ms", "lower", True),
+    "t_receiver_exit_ms": ("ms", "lower", True),
+    "t_command_ms": ("ms", "lower", True),
+    "t_command_exit_ms": ("ms", "lower", True),
     "sender_wall_s": ("s", "lower", True),
     "chunk_wait_p50_ms": ("ms", "lower", True),
     "chunk_wait_p95_ms": ("ms", "lower", True),
@@ -95,6 +99,7 @@ METRICS = {
 CPU_BOUND_PCT = 90.0
 # Metrics compared between systems/points (the rest are only summarised).
 COMPARED = ["t_total_ms", "t_setup_ms", "t_transport_ms", "t_pake_ms", "t_first_byte_ms", "t_data_ms",
+            "t_sender_exit_ms", "t_receiver_exit_ms", "t_command_ms", "t_command_exit_ms",
             "goodput_data_mbit", "goodput_total_mbit", "cpu_s_per_gib_total", "cpu_s_per_gib_relay",
             "peak_rss_mib_receiver", "chunk_wait_p95_ms", "wire_overhead_pct"]
 
@@ -110,6 +115,11 @@ COMPARISONS = {
     # Speed changes of 17/12: quic-reno is croc-quic before them.
     "OPT1": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
     "OPT2": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
+    # Third round: quic-prev is croc-quic after the second one.
+    "OPT4": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT5": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT6": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
+    "OPT7": {"systems": [("quic-prev", "quic"), ("baseline", "quic"), ("baseline", "quic-prev")]},
 }
 DEFAULT_COMPARISONS = {"systems": [("baseline", "quic")]}
 

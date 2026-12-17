@@ -143,8 +143,8 @@ def run_one(name, workload, chunk, streams, traced, rate_mbit, work_dir, out_dir
                            cwd=ram_dir, stdin=subprocess.DEVNULL, stdout=logs["snd"], stderr=subprocess.STDOUT)
     STARTED.add(snd)
     deadline = time.monotonic() + timeout
-    snd_rc, snd_ru = bench.wait4_timeout(snd, deadline)
-    rcv_rc, rcv_ru = bench.wait4_timeout(rcv, max(deadline, time.monotonic() + 10))
+    exits = bench.wait_exits({"snd": snd, "rcv": rcv}, deadline, 10)
+    (snd_rc, snd_ru, _), (rcv_rc, rcv_ru, _) = exits["snd"], exits["rcv"]
     for proc in (snd, rcv):
         if proc.returncode is None:
             proc.kill()

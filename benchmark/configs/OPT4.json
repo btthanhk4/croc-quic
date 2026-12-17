@@ -1,0 +1,101 @@
+{
+ "id": "OPT4",
+ "title": "Third round: the whole time of a small transfer",
+ "hypotheses": [
+  "H1"
+ ],
+ "seed": 20261231,
+ "warmups": 2,
+ "runs": 10,
+ "systems": [
+  "baseline",
+  "quic-prev",
+  "quic"
+ ],
+ "defaults": {
+  "workload": "1MiB",
+  "rtt_ms": 100,
+  "loss_pct": 0,
+  "rate_mbit": 100,
+  "parallel": 4,
+  "chunk_size": 32768,
+  "offload": false,
+  "gso": false
+ },
+ "points": [
+  {
+   "workload": "64KiB",
+   "rtt_ms": 20,
+   "label": "64KiB-rtt20"
+  },
+  {
+   "workload": "64KiB",
+   "rtt_ms": 100,
+   "label": "64KiB-rtt100"
+  },
+  {
+   "workload": "64KiB",
+   "rtt_ms": 300,
+   "label": "64KiB-rtt300"
+  },
+  {
+   "workload": "1MiB",
+   "rtt_ms": 20,
+   "label": "1MiB-rtt20"
+  },
+  {
+   "workload": "1MiB",
+   "rtt_ms": 100,
+   "label": "1MiB-rtt100"
+  },
+  {
+   "workload": "1MiB",
+   "rtt_ms": 300,
+   "label": "1MiB-rtt300"
+  },
+  {
+   "workload": "10MiB",
+   "rtt_ms": 20,
+   "label": "10MiB-rtt20"
+  },
+  {
+   "workload": "10MiB",
+   "rtt_ms": 100,
+   "label": "10MiB-rtt100"
+  },
+  {
+   "workload": "10MiB",
+   "rtt_ms": 300,
+   "label": "10MiB-rtt300"
+  },
+  {
+   "workload": "64KiB",
+   "rtt_ms": 100,
+   "first": "snd",
+   "label": "64KiB-rtt100-sender-waits"
+  },
+  {
+   "workload": "64KiB",
+   "rtt_ms": 300,
+   "first": "snd",
+   "label": "64KiB-rtt300-sender-waits"
+  },
+  {
+   "workload": "1MiB",
+   "rtt_ms": 100,
+   "first": "snd",
+   "label": "1MiB-rtt100-sender-waits"
+  },
+  {
+   "workload": "1MiB",
+   "rtt_ms": 300,
+   "first": "snd",
+   "label": "1MiB-rtt300-sender-waits"
+  }
+ ],
+ "notes": [
+  "quic-prev is croc-quic at 2a783737, the state after the second round (OPT1 to OPT3); quic is the build under test.",
+  "t_total_ms ends when the receiver has verified the file, t_sender_exit_ms and t_receiver_exit_ms when the commands return; T0 is the dial of the party that comes second.",
+  "Points with first = snd: the sender waits in its room and the receiver comes later, as in real use. The others keep the order of E1 to E8."
+ ]
+}
