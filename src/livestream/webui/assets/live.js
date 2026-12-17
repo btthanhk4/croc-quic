@@ -282,7 +282,7 @@ const studio = {
   // switchSource replaces the source while the broadcast goes on: same
   // stream clock, same encoders, a keyframe on every layer right away.
   async switchSource(kind, file, reopen = false, back = false) {
-    if (!reopen) this.reopens = 0;
+    if (!reopen) { this.reopens = 0; this.turn = (this.turn || 0) + 1; }
     const first = this.kind === null;
     const previous = this.kind, previousFile = this.file;
     // Release the old source first: a camera may refuse to start while
@@ -309,6 +309,17 @@ const studio = {
     if (!first) sendJSON({ type: 'source_switched' });
     sendJSON({ type: 'page_event', event: 'source', source: kind, wall_ms: Date.now() });
     setStatus('Đang phát từ: ' + kind);
+  },
+
+  // reopenSource opens the same source again. The browser may not find the
+  // camera for a moment, so it tries five times, one second apart, unless the
+  // streamer picks another source meanwhile.
+  async reopenSource() {
+    const turn = this.turn;
+    for (let attempt = 0; attempt < 5 && this.turn === turn && !this.ended; attempt++) {
+      try { await this.switchSource(this.kind, null, true, true); return; } catch (e) { this.problem('reopen', e); }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   },
 
   // problem reports the first failure of each kind to the status line and to
@@ -424,7 +435,7 @@ const studio = {
       if (track.readyState === 'ended' && this.reopens < 2 && this.kind !== 'file') {
         this.reopens++;
         sendJSON({ type: 'page_event', event: 'reopen', source: this.kind, wall_ms: Date.now() });
-        this.switchSource(this.kind, null, true).catch((e) => this.problem('reopen', e));
+        this.reopenSource();
       }
     }, 3000);
     for (;;) {
@@ -435,7 +446,10 @@ const studio = {
       }
       if (result.done) {
         // A switch cancels the old reader; only an unexpected end is a problem.
-        if (this.videoReader === reader) this.problem('video_track_ended', new Error(track.readyState));
+        if (this.videoReader === reader) {
+          this.problem('video_track_ended', new Error(track.readyState));
+          if (!first) setStatus('Nguồn phát đã dừng: chọn một nguồn để phát tiếp');
+        }
         return;
       }
       const frame = result.value;
