@@ -158,6 +158,13 @@ func (d *Dialer) DialStream(ctx context.Context, address, serverName string) (*S
 	return nil, fmt.Errorf("open QUIC stream to relay %s: connection closed", address)
 }
 
+// Connect opens the connection to a relay that DialStream will use. A
+// DialStream that comes while it is opening waits for it.
+func (d *Dialer) Connect(ctx context.Context, address, serverName string) error {
+	_, _, err := d.connection(ctx, d.poolKey(address, serverName), address, serverName)
+	return err
+}
+
 func dialKey(address, serverName string) string { return address + "|" + serverName }
 
 // poolKey is the key of the pooled connection a new stream should use. In

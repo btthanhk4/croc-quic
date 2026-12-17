@@ -107,15 +107,12 @@ func (c *Client) configureQUIC() error {
 	if c.Options.ChunkSize != 0 && (c.Options.ChunkSize < MinChunkSize || c.Options.ChunkSize > MaxChunkSize) {
 		return fmt.Errorf("--chunk-size must be between %d and %d bytes", MinChunkSize, MaxChunkSize)
 	}
-	pins, err := quictransport.ParsePins(c.Options.RelayCertSHA256)
-	if err != nil {
-		return err
+	if ahead := c.Options.ahead; ahead != nil && ahead.needs == c.Options.relayConnection() {
+		c.quic = ahead.dialer
+		return nil
 	}
-	c.quic, err = quictransport.NewDialer(quictransport.Trust{
-		CAFile:     c.Options.RelayCACert,
-		Pins:       pins,
-		KeyLogFile: c.Options.TLSKeyLogFile,
-	}, quictransport.DialerOptions{QlogDir: c.Options.QlogDir, ConnPerStream: c.Options.ConnPerStream})
+	var err error
+	c.quic, err = c.Options.newDialer()
 	return err
 }
 

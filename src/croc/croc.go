@@ -166,6 +166,9 @@ type Options struct {
 	// TLSKeyLogFile writes TLS secrets for Wireshark (debugging only).
 	TLSKeyLogFile string `json:"-"`
 
+	// ahead is the connection that ConnectAhead has started.
+	ahead *relayAhead
+
 	// OutDir is the folder a receive writes into; empty means the working
 	// directory. Receive opens it once and resolves every receive read and
 	// write against that handle, so it never changes the process working
