@@ -1,0 +1,158 @@
+{
+ "studio_phat": {
+  "ok": true,
+  "phan_ma": 7
+ },
+ "player_xem": {
+  "ok": true,
+  "fps": [
+   30,
+   30,
+   31
+  ],
+  "trang_thai": "Đã vào phòng: người xem #1 · khóa streamer khớp mã mời"
+ },
+ "bat_tieng": {
+  "ok": true
+ },
+ "chat": {
+  "ok": true,
+  "toi_studio_s": 0.32,
+  "toi_player_s": 0.28
+ },
+ "cam_xuc": {
+  "ok": true
+ },
+ "chon_chat_luong": {
+  "ok": true,
+  "giay": {
+   "360p": 2.1,
+   "720p": 0.9,
+   "Auto": 0.0
+  }
+ },
+ "bat_tat_simulcast": {
+  "ok": true,
+  "fps_khi_tat": [
+   31,
+   30,
+   30
+  ]
+ },
+ "tat_mic": {
+  "ok": true,
+  "fps": [
+   30,
+   30
+  ]
+ },
+ "nguon_file_video": {
+  "ok": true,
+  "loai": "video/mp4;codecs=avc1.42E01F",
+  "kich_thuoc": 1654272,
+  "fps": [
+   31,
+   31,
+   31
+  ],
+  "nguon": "file",
+  "hinh": "1280x720",
+  "loi": "Đang phát từ: file",
+  "log": "[\"Cảm xúc từ người xem: ❤️\",\"Đang phát từ: file\"]"
+ },
+ "huy_chia_se_man_hinh": {
+  "ok": true,
+  "fps": [
+   31,
+   31,
+   32
+  ],
+  "thong_bao": "Không mở được nguồn: Permission denied"
+ },
+ "nguon_man_hinh_gia": {
+  "ok": true,
+  "fps": [
+   20,
+   20,
+   20
+  ],
+  "nguon": "screen",
+  "hinh": "800x450",
+  "loi": "Đang phát từ: screen"
+ },
+ "nguon_webcam_gia": {
+  "ok": true,
+  "fps": [
+   20,
+   19,
+   21
+  ],
+  "nguon": "webcam",
+  "hinh": "1280x720",
+  "loi": "Đang phát từ: webcam"
+ },
+ "nguon_cam_ao": {
+  "ok": true,
+  "fps": [
+   30,
+   28,
+   30
+  ],
+  "nguon": "canvas",
+  "hinh": "1280x720",
+  "loi": "Đang phát từ: canvas"
+ },
+ "doi_ma_moi": {
+  "ok": true,
+  "ma_cu": "Lỗi: live session closed: no such live room (code 4)",
+  "viewer1_fps": [
+   30,
+   29,
+   31
+  ],
+  "bi_tu_choi": 0
+ },
+ "streamer_dut_mang_5s": {
+  "ok": true,
+  "co_hinh_lai_s": 2.3,
+  "fps_sau": [
+   27,
+   25,
+   28
+  ],
+  "viewer2_fps": [
+   27,
+   27,
+   28
+  ]
+ },
+ "streamer_dut_mang_12s": {
+  "ok": true,
+  "co_hinh_lai_s": 2.9,
+  "fps_sau": [
+   30,
+   30,
+   28
+  ],
+  "viewer2_fps": [
+   30,
+   30,
+   29
+  ]
+ },
+ "kick": {
+  "ok": true,
+  "trang_thai": "Buổi live đã kết thúc: kicked by the streamer | Buổi live đã kết thúc",
+  "giay": 0.31,
+  "viewer2_fps": [
+   30,
+   30,
+   29
+  ]
+ },
+ "ket_thuc": {
+  "ok": true,
+  "trang_thai": "Buổi live đã kết thúc",
+  "giay": 0.52
+ }
+}

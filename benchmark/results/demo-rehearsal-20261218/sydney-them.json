@@ -1,0 +1,92 @@
+{
+ "gui_zip": {
+  "ok": true,
+  "nhan": [
+   "tai-lieu-mau\\anh-chup\\e2-rtt.png",
+   "tai-lieu-mau\\ghi-chu.txt",
+   "tai-lieu-mau\\so-lieu.csv"
+  ],
+  "con_lai_o_nguon": [],
+  "giay": 1.23
+ },
+ "loai_tru": {
+  "ok": true,
+  "nhan": [
+   "tai-lieu-mau\\ghi-chu.txt",
+   "tai-lieu-mau\\so-lieu.csv"
+  ],
+  "giay": 1.16
+ },
+ "8_luong": {
+  "ok": true,
+  "giay": 16.43
+ },
+ "rename": {
+  "ok": true,
+  "tep": [
+   "demo-20MiB (1).bin",
+   "demo-20MiB.bin"
+  ]
+ },
+ "confirm": {
+  "ok": true,
+  "truoc_khi_xac_nhan": [],
+  "ma": [
+   0,
+   0
+  ]
+ },
+ "khong_tcp": {
+  "ok": true,
+  "tien_trinh_tcp_udp": [
+   "2",
+   "0",
+   "2"
+  ],
+  "con_dang_gui": true
+ },
+ "script_ngat_mang_1": {
+  "ok": true,
+  "truoc": [
+   29,
+   29,
+   30
+  ],
+  "trong_luc_ngat": [
+   12,
+   0,
+   0,
+   0,
+   0
+  ],
+  "player_hien": "Đã vào phòng: người xem #1 · khóa streamer khớp mã mời | ",
+  "co_hinh_lai_s": 1.9,
+  "sau": [
+   30,
+   29,
+   30
+  ]
+ },
+ "script_ngat_mang_2": {
+  "ok": true,
+  "truoc": [
+   29,
+   29,
+   30
+  ],
+  "trong_luc_ngat": [
+   11,
+   0,
+   0,
+   0,
+   0
+  ],
+  "player_hien": "Đã vào phòng: người xem #1 · khóa streamer khớp mã mời | ",
+  "co_hinh_lai_s": 1.9,
+  "sau": [
+   31,
+   29,
+   30
+  ]
+ }
+}
