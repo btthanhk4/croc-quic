@@ -96,10 +96,27 @@ func (s *server) directHandshake(c *comm.Comm, request directAdmissionRequest, s
 	return handshakeResult{room: request.Room, plain: true}, nil
 }
 
-// handshakeDirect is the client side of direct admission. The early frames,
-// meant for the peer in the room, follow the request without waiting for the
-// relay's answer; they stay in the stream until the relay pairs the room.
-func handshakeDirect(c *comm.Comm, password, room string, early [][]byte) (banner, ipaddr, capability string, earlySent bool, err error) {
+// sendFrames returns a function for handshakeDirect that sends frames, or nil
+// without frames.
+func sendFrames(c *comm.Comm, frames [][]byte) func() error {
+	if len(frames) == 0 {
+		return nil
+	}
+	return func() error {
+		for _, frame := range frames {
+			if err := c.Send(frame); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// handshakeDirect is the client side of direct admission. What early sends,
+// meant for the peer or the live hub behind the room, follows the request
+// without waiting for the relay's answer; it stays in the stream until the
+// relay has admitted the client. early may be nil.
+func handshakeDirect(c *comm.Comm, password, room string, early func() error) (banner, ipaddr, capability string, earlySent bool, err error) {
 	request, err := encodeDirectAdmissionRequest(password, room)
 	if err != nil {
 		return
@@ -108,14 +125,12 @@ func handshakeDirect(c *comm.Comm, password, room string, early [][]byte) (banne
 	if err = c.Send(request); err != nil {
 		return
 	}
-	earlySent = len(early) > 0
-	for _, frame := range early {
-		if sendErr := c.Send(frame); sendErr != nil {
+	if early != nil {
+		sendErr := early()
+		if earlySent = sendErr == nil; !earlySent {
 			// The relay has refused the request already; its answer or the
 			// end of the stream, read below, tells why.
-			log.Debugf("sending early frames: %v", sendErr)
-			earlySent = false
-			break
+			log.Debugf("sending early data: %v", sendErr)
 		}
 	}
 	data, err := c.Receive()

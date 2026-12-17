@@ -243,11 +243,13 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 	}
 	defer s.Close()
 
-	var mu sync.Mutex // guards gop, joined and the order of video broadcasts
+	var mu sync.Mutex // guards gop, joined, viewer, warm and the order of video broadcasts
 	var gop []Frame
 	var gopSize int
 	var joined map[string]any
+	var viewer *livestream.Viewer // nil until it has joined
 	firstVideo := true
+	warm := false // the Player can decode
 
 	s.OnConnect = func(p *Peer, register func()) {
 		mu.Lock()
@@ -257,20 +259,49 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 		} else {
 			p.SendJSON(map[string]any{"type": "init", "role": RoleViewer, "joined": false})
 		}
-		for _, f := range gop {
-			p.SendFrame(f)
+		if warm {
+			for _, f := range gop {
+				p.SendFrame(f)
+			}
 		}
 		register()
 	}
 	// The Player warms its video decoder up (player_ready) while croc joins
-	// the room: the join runs up to the keys, and the media starts once the
-	// decoder is warm, so that neither waits for the other.
+	// the room and receives the first frames, so that neither waits for the
+	// other: the frames since the last keyframe stay in gop until then.
 	ready := make(chan struct{})
 	var readyOnce sync.Once
 	s.OnJSON = func(p *Peer, kind string, raw []byte) {
 		if kind == "player_ready" {
 			s.Record(json.RawMessage(raw))
 			readyOnce.Do(func() { close(ready) })
+			return
+		}
+		mu.Lock()
+		v := viewer
+		mu.Unlock()
+		if v == nil {
+			return
+		}
+		var err error
+		switch kind {
+		case "send_chat", "send_reaction":
+			var m livestream.ChatMessage
+			if m, err = chatRequest(kind, raw); err == nil {
+				err = v.Chat(m)
+			}
+		case "set_layer":
+			var req struct {
+				Layer uint8 `json:"layer"`
+			}
+			if err = json.Unmarshal(raw, &req); err == nil {
+				err = v.SetLayer(req.Layer)
+			}
+		case "leave":
+			v.Close()
+		}
+		if err != nil {
+			p.SendJSON(map[string]any{"type": "error", "reason": err.Error()})
 		}
 	}
 	o.start(s)
@@ -279,7 +310,6 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	mediaReady := make(chan struct{})
 	go func() {
 		select {
 		case <-ready:
@@ -287,32 +317,43 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 		case <-ctx.Done():
 			return
 		}
-		close(mediaReady)
+		mu.Lock()
+		defer mu.Unlock()
+		warm = true
+		for _, f := range gop {
+			s.BroadcastFrame(f)
+		}
 	}()
 	startMs := time.Now().UnixMilli()
 	s.Record(map[string]any{"type": "join_start", "wall_ms": startMs})
-	viewer, err := livestream.Join(ctx, livestream.ViewerConfig{
-		Relay: o.Relay, Code: o.Code, PreferredLayer: o.PreferredLayer, MediaReady: mediaReady,
+	v, err := livestream.Join(ctx, livestream.ViewerConfig{
+		Relay: o.Relay, Code: o.Code, PreferredLayer: o.PreferredLayer,
 		Events: livestream.ViewerEvents{
-			Video: func(v livestream.VideoFrame) {
-				f := Frame{Track: v.Track, Key: v.Key, TsMs: v.TsMs, Payload: v.Payload}
+			Video: func(picture livestream.VideoFrame) {
+				f := Frame{Track: picture.Track, Key: picture.Key, TsMs: picture.TsMs, Payload: picture.Payload}
 				mu.Lock()
 				if firstVideo {
 					firstVideo = false
-					s.Record(map[string]any{"type": "first_video_go", "wall_ms": time.Now().UnixMilli(), "key": v.Key, "track": v.Track})
+					s.Record(map[string]any{"type": "first_video_go", "wall_ms": time.Now().UnixMilli(), "key": f.Key, "track": f.Track})
 				}
-				if v.Key {
+				if f.Key {
 					gop, gopSize = gop[:0], 0
 				}
-				if len(gop) < gopFrames && gopSize+len(v.Payload) <= gopBytes {
+				if len(gop) < gopFrames && gopSize+len(f.Payload) <= gopBytes {
 					gop = append(gop, f)
-					gopSize += len(v.Payload)
+					gopSize += len(f.Payload)
 				}
-				s.BroadcastFrame(f)
+				if warm {
+					s.BroadcastFrame(f)
+				}
 				mu.Unlock()
 			},
 			Audio: func(a livestream.AudioFrame) {
-				s.BroadcastFrame(Frame{Track: livestream.TrackAudio, TsMs: a.TsMs, Payload: a.Payload})
+				mu.Lock()
+				defer mu.Unlock()
+				if warm {
+					s.BroadcastFrame(Frame{Track: livestream.TrackAudio, TsMs: a.TsMs, Payload: a.Payload})
+				}
 			},
 			Chat: func(e livestream.ChatEvent) { s.BroadcastJSON(chatJSON(e)) },
 			Stats: func(st livestream.ViewerStatsEvent) {
@@ -337,46 +378,24 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 		return err
 	}
 	mu.Lock()
+	viewer = v
 	joined = map[string]any{
-		"type": "init", "role": RoleViewer, "joined": true, "viewer_id": viewer.ID(),
-		"stream_origin_ms": viewer.StreamOrigin().UnixMilli(), "e2ee_ok": true,
+		"type": "init", "role": RoleViewer, "joined": true, "viewer_id": v.ID(),
+		"stream_origin_ms": v.StreamOrigin().UnixMilli(), "e2ee_ok": true,
 	}
 	s.BroadcastJSON(joined)
 	mu.Unlock()
-	s.Record(map[string]any{"type": "joined", "wall_ms": time.Now().UnixMilli(), "start_wall_ms": startMs, "viewer_id": viewer.ID()})
-	fmt.Fprintf(o.Out, "Joined as viewer %d; the streamer's key matches the invite code.\n", viewer.ID())
-
-	s.OnJSON = func(p *Peer, kind string, raw []byte) {
-		var err error
-		switch kind {
-		case "send_chat", "send_reaction":
-			var m livestream.ChatMessage
-			if m, err = chatRequest(kind, raw); err == nil {
-				err = viewer.Chat(m)
-			}
-		case "set_layer":
-			var req struct {
-				Layer uint8 `json:"layer"`
-			}
-			if err = json.Unmarshal(raw, &req); err == nil {
-				err = viewer.SetLayer(req.Layer)
-			}
-		case "leave":
-			viewer.Close()
-		}
-		if err != nil {
-			p.SendJSON(map[string]any{"type": "error", "reason": err.Error()})
-		}
-	}
+	s.Record(map[string]any{"type": "joined", "wall_ms": time.Now().UnixMilli(), "start_wall_ms": startMs, "viewer_id": v.ID()})
+	fmt.Fprintf(o.Out, "Joined as viewer %d; the streamer's key matches the invite code.\n", v.ID())
 
 	select {
-	case <-viewer.Done():
+	case <-v.Done():
 	case <-ctx.Done():
-		viewer.Close()
-		<-viewer.Done()
+		v.Close()
+		<-v.Done()
 		return ctx.Err()
 	}
-	result := viewer.Err()
+	result := v.Err()
 	time.Sleep(500 * time.Millisecond) // let the page show why
 	if result == nil || result.Code == quictransport.CodeCompleted {
 		fmt.Fprintln(o.Out, "The live stream has ended.")

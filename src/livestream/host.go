@@ -150,14 +150,19 @@ func (h *Host) Start(ctx context.Context) error {
 	room := h.invite.RoomID
 	h.mu.Unlock()
 
-	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixHost+room, JoinDialTimeout)
+	digest := sha256.Sum256(h.secret)
+	h.mu.Lock()
+	create := h.signLocked(OpCreateRoom, &CreateRoom{StreamerPub: h.public, ReconnectSecretHash: hex.EncodeToString(digest[:]), JoinFor: true})
+	h.mu.Unlock()
+	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixHost+room, create, JoinDialTimeout)
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256(h.secret)
 	h.mu.Lock()
 	h.conn = c
-	h.sendLocked(OpCreateRoom, &CreateRoom{StreamerPub: h.public, ReconnectSecretHash: hex.EncodeToString(digest[:])})
+	if !c.early {
+		c.send(create)
+	}
 	h.mu.Unlock()
 	if _, err := c.expect(OpJoined, JoinTimeout); err != nil {
 		return awaitRelay(c.close(err), OpJoined)
@@ -176,6 +181,13 @@ func (h *Host) state(state, reason string) {
 // sendLocked signs a message with the next msg_seq and queues it. Callers hold
 // h.mu. While reconnecting, the message is dropped.
 func (h *Host) sendLocked(op string, body controlBody) {
+	if frame := h.signLocked(op, body); h.conn != nil {
+		h.conn.send(frame)
+	}
+}
+
+// signLocked encodes a message with the next msg_seq. Callers hold h.mu.
+func (h *Host) signLocked(op string, body controlBody) []byte {
 	h.msgSeq++
 	*body.base() = Base{RoomID: h.session.String(), Epoch: h.keys.epoch, MsgSeq: h.msgSeq}
 	var key ed25519.PrivateKey
@@ -185,11 +197,8 @@ func (h *Host) sendLocked(op string, body controlBody) {
 	frame, err := EncodeControl(op, body, key)
 	if err != nil {
 		log.Errorf("live: %v", err)
-		return
 	}
-	if h.conn != nil {
-		h.conn.send(frame)
-	}
+	return frame
 }
 
 // run serves one connection after the other.
@@ -246,7 +255,7 @@ func (h *Host) resume(ctx context.Context, dial time.Duration) (*connection, err
 	h.mu.Lock()
 	room := h.invite.RoomID
 	h.mu.Unlock()
-	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixResume+room, dial)
+	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixResume+room, nil, dial)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +277,7 @@ func (h *Host) resume(ctx context.Context, dial time.Duration) (*connection, err
 		h.conn = nil
 		return fail(err)
 	}
-	h.sendLocked(OpResumeRoom, &ResumeRoom{ReconnectSecret: hex.EncodeToString(h.secret), Nonce: challenge.Nonce})
+	h.sendLocked(OpResumeRoom, &ResumeRoom{ReconnectSecret: hex.EncodeToString(h.secret), Nonce: challenge.Nonce, JoinFor: true})
 	h.mu.Unlock()
 	_, err = c.expect(OpJoined, JoinTimeout)
 	h.mu.Lock()
@@ -414,8 +423,21 @@ func (h *Host) message(payload []byte, relay *seqGuard) error {
 	switch m.Op {
 	case OpJoinReq:
 		// Nothing a viewer sends may end the broadcast.
-		if err := h.admit(m); err != nil {
+		var req JoinReq
+		err := m.Into(&req, h.session)
+		if err == nil {
+			err = h.admit(m, req.ViewerID, req.ViewerPub, req.PakeA)
+		}
+		if err != nil {
 			log.Debugf("live: join_req refused: %v", err)
+		}
+	case OpJoinFor:
+		var forwarded JoinFor
+		if err := fromRelay(&forwarded); err != nil {
+			return err
+		}
+		if err := h.admitEarly(forwarded); err != nil {
+			log.Debugf("live: join_early refused: %v", err)
 		}
 	case OpPLI:
 		h.receivePLI(m)
@@ -465,44 +487,58 @@ func (h *Host) message(payload []byte, relay *seqGuard) error {
 	return nil
 }
 
-// admit answers a join_req with the wrapped session secrets. A viewer with a
-// wrong password gets them too, but under a key it cannot compute; it learns
-// nothing except that this one guess was wrong.
-func (h *Host) admit(m Control) error {
-	var req JoinReq
-	if err := m.Into(&req, h.session); err != nil {
+// admitEarly answers the join_early inside a join_for. The relay has checked
+// that its RoomID is the room the viewer entered; the PAKE, whose context is
+// the RoomID, fails for any other.
+func (h *Host) admitEarly(forwarded JoinFor) error {
+	m, err := DecodeControl(forwarded.Request)
+	if err != nil {
 		return err
 	}
-	if err := m.Verify(req.ViewerPub); err != nil {
+	if m.Op != OpJoinEarly {
+		return fmt.Errorf("%w: join_for carries %q", ErrMalformed, m.Op)
+	}
+	var req JoinEarly
+	if err := m.Into(&req, SessionID{}); err != nil {
+		return err
+	}
+	return h.admit(m, forwarded.ViewerID, req.ViewerPub, req.PakeA)
+}
+
+// admit answers a join request m with the wrapped session secrets. A viewer
+// with a wrong password gets them too, but under a key it cannot compute; it
+// learns nothing except that this one guess was wrong.
+func (h *Host) admit(m Control, id uint32, pub ed25519.PublicKey, pakeA []byte) error {
+	if err := m.Verify(pub); err != nil {
 		return err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, kicked := h.revoked[string(req.ViewerPub)]; kicked {
-		h.sendLocked(OpError, &ErrorBody{Code: int(quictransport.CodeAuthFailed), Reason: "removed by the streamer", Target: req.ViewerID})
+	if _, kicked := h.revoked[string(pub)]; kicked {
+		h.sendLocked(OpError, &ErrorBody{Code: int(quictransport.CodeAuthFailed), Reason: "removed by the streamer", Target: id})
 		return errors.New("viewer was kicked")
 	}
-	if _, known := h.viewers[req.ViewerID]; known {
-		return fmt.Errorf("viewer %d already joined", req.ViewerID)
+	if _, known := h.viewers[id]; known {
+		return fmt.Errorf("viewer %d already joined", id)
 	}
 	p, err := pakekey.Init([]byte(h.invite.PAKEPassphrase), 1, pakekey.DefaultCurve, pakekey.PurposeLive, h.invite.RoomID)
 	if err != nil {
 		return err
 	}
-	if err := p.Update(req.PakeA); err != nil {
+	if err := p.Update(pakeA); err != nil {
 		return fmt.Errorf("%w: pake_a: %v", ErrMalformed, err)
 	}
 	shared, err := p.SessionKey()
 	if err != nil {
 		return err
 	}
-	v := &hostViewer{pub: req.ViewerPub, wrap: WrapKey(shared)}
-	nonce, sealed, err := WrapSecrets(v.wrap, h.secretsLocked(req.ViewerID, v.pub, true), h.session, req.ViewerID, h.keys.epoch, v.pub)
+	v := &hostViewer{pub: pub, wrap: WrapKey(shared)}
+	nonce, sealed, err := WrapSecrets(v.wrap, h.secretsLocked(id, v.pub, true), h.session, id, h.keys.epoch, v.pub)
 	if err != nil {
 		return err
 	}
-	h.viewers[req.ViewerID] = v
-	h.sendLocked(OpJoinWelcome, &JoinWelcome{Target: req.ViewerID, StreamerPub: h.public, PakeB: p.Bytes(), Nonce: nonce, EncSecrets: sealed})
+	h.viewers[id] = v
+	h.sendLocked(OpJoinWelcome, &JoinWelcome{Target: id, StreamerPub: h.public, PakeB: p.Bytes(), Nonce: nonce, EncSecrets: sealed})
 	return nil
 }
 

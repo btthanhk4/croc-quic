@@ -3,8 +3,12 @@ package livestream
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -197,9 +201,8 @@ func mustJoin(t testing.TB, relay *testRelay, code string, layer uint8) *watcher
 	return w
 }
 
-// awaitStreaming waits until the relay has processed the ready_media of n
-// viewers: Join returns as soon as the message is sent, and chat only reaches
-// viewers the relay has admitted.
+// awaitStreaming waits until the relay sends media to n viewers: chat
+// only reaches those.
 func awaitStreaming(t testing.TB, relay *testRelay, n int) {
 	t.Helper()
 	count := func() (streaming int) {
@@ -618,49 +621,219 @@ func TestLiveSetLayer(t *testing.T) {
 	}
 }
 
-// TestLiveMediaReadyHoldsMedia joins with MediaReady: the keys arrive at once,
-// the media only once the channel is closed.
-func TestLiveMediaReadyHoldsMedia(t *testing.T) {
+// delayed returns relay as seen through a link with the given round-trip time.
+func (r *testRelay) delayed(t testing.TB, rtt time.Duration) *testRelay {
+	t.Helper()
+	front, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	backs := make(map[string]net.Conn)
+	t.Cleanup(func() {
+		front.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, back := range backs {
+			back.Close()
+		}
+	})
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := front.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			back := backs[from.String()]
+			if back == nil {
+				if back, err = net.Dial("udp", r.cfg.Address); err != nil {
+					mu.Unlock()
+					return
+				}
+				backs[from.String()] = back
+				go func() {
+					buf := make([]byte, 2048)
+					for {
+						n, err := back.Read(buf)
+						if err != nil {
+							return
+						}
+						answer := bytes.Clone(buf[:n])
+						time.AfterFunc(rtt/2, func() { _, _ = front.WriteTo(answer, from) })
+					}
+				}()
+			}
+			mu.Unlock()
+			datagram := bytes.Clone(buf[:n])
+			time.AfterFunc(rtt/2, func() { _, _ = back.Write(datagram) })
+		}
+	}()
+	far := *r
+	far.cfg.Address = front.LocalAddr().String()
+	return &far
+}
+
+// TestLiveJoinRoundTrips counts the round trips to the relay before the first
+// picture: two with the join_early that travels with the admission, more when
+// the streamer or the relay is older and the viewer falls back.
+func TestLiveJoinRoundTrips(t *testing.T) {
+	const rtt = 100 * time.Millisecond
+	for _, c := range []struct {
+		name     string
+		prepare  func(*testing.T, *testRelay)
+		min, max float64 // round trips
+	}{
+		{"early", nil, 2, 3.5},
+		{"older streamer", func(t *testing.T, relay *testRelay) {
+			relay.hub.mu.Lock()
+			defer relay.hub.mu.Unlock()
+			for _, r := range relay.hub.rooms {
+				r.mu.Lock()
+				r.joinFor = false
+				r.mu.Unlock()
+			}
+		}, 4, 5.9},
+		{"older relay", func(t *testing.T, _ *testRelay) { t.Setenv(tcp.LegacyRelayHandshakeEnv, "1") }, 5, 7.5},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			relay := startRelay(t, HubOptions{})
+			s := startStreamer(t, relay)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go s.run(ctx, 4000)
+			time.Sleep(1200 * time.Millisecond) // a GOP in the relay's cache
+			if c.prepare != nil {
+				c.prepare(t, relay)
+			}
+			w := mustJoin(t, relay.delayed(t, rtt), s.host.Code(), TrackLow)
+			select {
+			case first := <-w.first:
+				trips := float64(first.Sub(w.joinedAt)) / float64(rtt)
+				t.Logf("first picture after %.1f round trips", trips)
+				if trips < c.min || trips > c.max {
+					t.Errorf("want %.1f to %.1f round trips", c.min, c.max)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("no picture")
+			}
+			time.Sleep(500 * time.Millisecond)
+			if n := w.received(t, TrackLow); n < 10 {
+				t.Errorf("%d frames on the preferred layer", n)
+			}
+			if w.received(t, TrackHigh) != 0 {
+				t.Error("the preferred layer was not applied")
+			}
+			if w.audio.Load() == 0 {
+				t.Error("no audio")
+			}
+		})
+	}
+}
+
+// TestLiveJoinEarlyRefused sends join_early messages that the relay must
+// refuse.
+func TestLiveJoinEarlyRefused(t *testing.T) {
 	relay := startRelay(t, HubOptions{})
 	s := startStreamer(t, relay)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go s.run(ctx, 4000)
-	time.Sleep(1200 * time.Millisecond) // a GOP in the relay's cache
-	release := make(chan struct{})
-	var frames atomic.Int64
-	joined := make(chan *Viewer, 1)
-	go func() {
-		v, err := Join(context.Background(), ViewerConfig{Relay: relay.cfg, Code: s.host.Code(), MediaReady: release,
-			Events: ViewerEvents{Video: func(VideoFrame) { frames.Add(1) }}})
-		if err != nil {
-			t.Error(err)
-			close(joined)
-			return
+	invite, err := codephrase.ParseLive(s.host.Code())
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	for _, c := range []struct {
+		name string
+		room string
+		key  ed25519.PrivateKey
+		code quictransport.Code
+	}{
+		{"another room", strings.Repeat("ab", 16), private, quictransport.CodeProtocolError},
+		{"foreign signature", invite.RoomID, other, quictransport.CodeAuthFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			frame, err := EncodeControl(OpJoinEarly, &JoinEarly{Base: Base{RoomID: c.room, MsgSeq: 1}, ViewerPub: public, PakeA: []byte("a")}, c.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := dialRoom(context.Background(), relay.cfg, RoomPrefixView+invite.RoomID, frame, JoinDialTimeout)
+			if err == nil { // the refusal may also overtake the admission
+				defer conn.close(nil)
+				if !conn.early {
+					t.Fatal("join_early did not go out with the admission request")
+				}
+				if _, err = conn.expect(OpJoined, JoinTimeout); err == nil {
+					_, err = conn.expect(OpJoinWelcome, JoinTimeout)
+				}
+				err = sessionError(err)
+			}
+			if closeCodeOf(err) != c.code {
+				t.Fatalf("got %v, want code %d", err, c.code)
+			}
+		})
+	}
+	if s.host.viewerCount() != 0 {
+		t.Fatal("the streamer admitted a refused viewer")
+	}
+}
+
+// viewerCount returns how many viewers the streamer has answered.
+func (h *Host) viewerCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.viewers)
+}
+
+// TestViewerDeliversInOrder hands a burst of frames to the viewer from as many
+// goroutines, as their streams do: Events.Video must see them in order.
+func TestViewerDeliversInOrder(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	var session SessionID
+	keys, err := newEpochKeys(session, 1, newKey(), newKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const frames = 60
+	for round := range 50 {
+		var got []uint64
+		v := &Viewer{keys: keys, streamer: public, jitter: newJitterBuffer(), cfg: ViewerConfig{Events: ViewerEvents{
+			Video: func(f VideoFrame) { got = append(got, f.Seq) },
+		}}}
+		var ready, done sync.WaitGroup
+		start := make(chan struct{})
+		for i := range frames {
+			h := Header{Track: TrackHigh, Epoch: 1, Group: 1, Seq: uint64(i + 1), TsMs: uint32(i)}
+			if i == 0 {
+				h.Flags = FlagKey
+			}
+			wire, err := SealVideo(h, keys.tracks[TrackHigh], private, []byte{byte(i)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := decodePacket(bytes.NewReader(wire))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ready.Add(1)
+			done.Add(1)
+			go func() {
+				defer done.Done()
+				ready.Done()
+				<-start
+				v.video(p)
+			}()
 		}
-		joined <- v
-	}()
-	time.Sleep(700 * time.Millisecond)
-	select {
-	case <-joined:
-		t.Fatal("Join returned before MediaReady")
-	default:
-	}
-	if n := frames.Load(); n != 0 {
-		t.Fatalf("%d frames before MediaReady", n)
-	}
-	released := time.Now()
-	close(release)
-	v := <-joined
-	if v == nil {
-		return
-	}
-	defer v.Close()
-	for frames.Load() == 0 {
-		if time.Since(released) > time.Second {
-			t.Fatal("no picture within 1 s of MediaReady")
+		ready.Wait()
+		close(start)
+		done.Wait()
+		if len(got) != frames {
+			t.Fatalf("round %d: %d of %d frames", round, len(got), frames)
 		}
-		time.Sleep(5 * time.Millisecond)
+		for i, seq := range got {
+			if seq != uint64(i+1) {
+				t.Fatalf("round %d: frame %d delivered in place of %d", round, seq, i+1)
+			}
+		}
 	}
-	t.Logf("first frame %s after MediaReady", time.Since(released).Round(time.Millisecond))
 }

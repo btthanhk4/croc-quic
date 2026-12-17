@@ -1025,6 +1025,21 @@ func ConnectToTCPServerControl(address, password, room string, timelimit ...time
 // ConnectToTCPServerControlContext joins a control room and closes the
 // connection if the caller cancels during dialing or relay authentication.
 func ConnectToTCPServerControlContext(ctx context.Context, address, password, room string, timelimit ...time.Duration) (c *comm.Comm, banner string, ipaddr string, capability string, err error) {
+	c, banner, ipaddr, capability, _, err = connectControl(ctx, address, password, room, nil, timelimit...)
+	return
+}
+
+// ConnectToTCPServerEarlyData enters a room like
+// ConnectToTCPServerControlContext and writes data, unframed, right behind a
+// direct admission request, which saves waiting a round trip for the relay's
+// answer. earlySent is false when the relay uses the PAKE handshake; the caller
+// then writes data itself.
+func ConnectToTCPServerEarlyData(ctx context.Context, address, password, room string, data []byte, timelimit ...time.Duration) (c *comm.Comm, earlySent bool, err error) {
+	c, _, _, _, earlySent, err = connectControl(ctx, address, password, room, data, timelimit...)
+	return
+}
+
+func connectControl(ctx context.Context, address, password, room string, data []byte, timelimit ...time.Duration) (c *comm.Comm, banner string, ipaddr string, capability string, earlySent bool, err error) {
 	defer func() { err = redact.Error(err, password, room) }()
 	c, err = comm.NewConnectionContext(ctx, address, timelimit...)
 	if err != nil {
@@ -1033,14 +1048,26 @@ func ConnectToTCPServerControlContext(ctx context.Context, address, password, ro
 	}
 	stopClose := context.AfterFunc(ctx, c.Close)
 	defer func() { stopClose() }()
-	banner, ipaddr, capability, err = HandshakeTCPServerCapability(c, password, room)
+	if useDirectAdmission(c) {
+		var early func() error
+		if len(data) > 0 {
+			early = func() error {
+				_, writeErr := c.Connection().Write(data)
+				return writeErr
+			}
+		}
+		banner, ipaddr, capability, earlySent, err = handshakeDirect(c, password, room, early)
+	} else {
+		banner, ipaddr, capability, err = HandshakeTCPServerLegacy(c, password, room)
+	}
 	if errors.Is(err, ErrDirectAdmissionUnsupported) && ctx.Err() == nil {
 		// An older relay: once more with the PAKE handshake.
+		earlySent = false
 		stopClose()
 		c.Close()
 		if c, err = comm.NewConnectionContext(ctx, address, timelimit...); err != nil {
 			log.Debug(err)
-			return nil, "", "", "", err
+			return nil, "", "", "", false, err
 		}
 		stopClose = context.AfterFunc(ctx, c.Close)
 		banner, ipaddr, capability, err = HandshakeTCPServerLegacy(c, password, room)
@@ -1131,7 +1158,7 @@ func HandshakeTCPServerCapability(c *comm.Comm, password, room string) (banner s
 func HandshakeTCPServerEarly(c *comm.Comm, password, room string, early [][]byte) (banner string, ipaddr string, capability string, earlySent bool, err error) {
 	if useDirectAdmission(c) {
 		defer func() { err = redact.Error(err, password, room) }()
-		return handshakeDirect(c, password, room, early)
+		return handshakeDirect(c, password, room, sendFrames(c, early))
 	}
 	banner, ipaddr, capability, err = HandshakeTCPServerLegacy(c, password, room)
 	return banner, ipaddr, capability, false, err

@@ -187,6 +187,7 @@ type room struct {
 	epoch   uint32
 	host    *client // nil while the streamer is away
 	hostSeq seqGuard
+	joinFor bool   // the streamer answers join_for
 	outSeq  uint64 // msg_seq of the relay's own messages
 	paused  bool
 	expiry  *time.Timer // ends the room when the grace window is over
@@ -278,7 +279,7 @@ func (h *Hub) createRoom(c *client, roomID string) (*room, error) {
 	}
 	copy(r.secret[:], secret)
 	r.hostSeq.last = body.MsgSeq
-	r.host = c
+	r.host, r.joinFor = c, body.JoinFor
 	if err := h.register(r); err != nil {
 		return nil, err
 	}
@@ -331,7 +332,7 @@ func (h *Hub) resumeRoom(c *client, roomID string) (*room, error) {
 	if r.host != nil {
 		r.host.cancel(errReplaced)
 	}
-	r.host = c
+	r.host, r.joinFor = c, body.JoinFor
 	r.paused = false
 	if r.expiry != nil {
 		r.expiry.Stop()
@@ -411,6 +412,12 @@ func (r *room) hostMessage(c *client, payload []byte) error {
 		}
 		if v := r.viewers[body.Target]; v != nil {
 			v.send(payload)
+			if m.Op == OpJoinWelcome && v.start != nil {
+				// The viewer asked for the media in join_early.
+				v.joining.Stop()
+				v.readyLocked(*v.start)
+				v.start = nil
+			}
 		}
 	case OpKickViewer:
 		v := r.viewers[body.Target]

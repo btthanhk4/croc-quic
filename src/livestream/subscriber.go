@@ -34,9 +34,13 @@ type subscriber struct {
 	audio chan []byte
 	chats *rate.Limiter
 	seq   seqGuard
+	// early: joined has told the viewer that its join_early is forwarded.
+	early   bool
+	joining *time.Timer // ends a viewer that does not finish joining
 
 	// Guarded by room.mu.
-	pub       ed25519.PublicKey // from join_req
+	pub       ed25519.PublicKey // from join_req or join_early
+	start     *ReadyMedia       // from join_early, until the streamer answers
 	streaming bool
 	datagrams bool
 	slow      bool
@@ -62,10 +66,10 @@ func (h *Hub) serveViewer(c *client, roomID string) error {
 	reason := "disconnected"
 	defer func() { r.drop(v, reason) }()
 
-	timeout := time.AfterFunc(JoinTimeout, func() {
+	v.joining = time.AfterFunc(JoinTimeout, func() {
 		v.cancel(refuse(quictransport.CodeTimeout, "the viewer did not finish joining within %s", JoinTimeout))
 	})
-	defer timeout.Stop()
+	defer v.joining.Stop()
 	for {
 		payload, err := v.read()
 		if err != nil {
@@ -73,12 +77,12 @@ func (h *Hub) serveViewer(c *client, roomID string) error {
 			return err
 		}
 		if isChatFrame(payload) {
-			if v.pub != nil && v.streaming && v.chats.Allow() {
+			if v.receives() && v.chats.Allow() {
 				r.chatFrom(payload, v.id, v.pub)
 			}
 			continue
 		}
-		if err := v.message(payload, timeout); err != nil {
+		if err := v.message(payload, roomID); err != nil {
 			return err
 		}
 	}
@@ -111,11 +115,18 @@ func (r *room) admit(c *client, limit int) (*subscriber, error) {
 	r.nextID++
 	v := &subscriber{
 		client: c, room: r, id: r.nextID, queue: newSendQueue(), audio: make(chan []byte, audioQueue),
-		chats: rate.NewLimiter(ChatPerSecond, ChatPerSecond),
+		chats: rate.NewLimiter(ChatPerSecond, ChatPerSecond), early: r.joinFor,
 	}
 	r.viewers[v.id] = v
-	v.send(r.message(OpJoined, &Joined{ViewerID: v.id, SessionID: r.session.String()}))
+	v.send(r.message(OpJoined, &Joined{ViewerID: v.id, SessionID: r.session.String(), Early: v.early}))
 	return v, nil
+}
+
+// receives tells whether the viewer has joined and receives the media.
+func (v *subscriber) receives() bool {
+	v.room.mu.Lock()
+	defer v.room.mu.Unlock()
+	return v.pub != nil && v.streaming
 }
 
 func (r *room) drop(v *subscriber, reason string) {
@@ -128,8 +139,9 @@ func (r *room) drop(v *subscriber, reason string) {
 	}
 }
 
-// message handles one control message of the viewer.
-func (v *subscriber) message(payload []byte, joining *time.Timer) error {
+// message handles one control message of the viewer, which entered the room
+// as roomID.
+func (v *subscriber) message(payload []byte, roomID string) error {
 	m, err := DecodeControl(payload)
 	if err != nil {
 		return err
@@ -155,14 +167,36 @@ func (v *subscriber) message(payload []byte, joining *time.Timer) error {
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if _, kicked := r.revoked[string(body.ViewerPub)]; kicked {
-			return refuse(quictransport.CodeAuthFailed, "this viewer was removed by the streamer")
+		if err := v.announceLocked(body.ViewerPub); err != nil {
+			return err
 		}
-		if r.host == nil {
-			return refuse(quictransport.CodeTimeout, "the streamer is reconnecting, try again")
-		}
-		v.pub = body.ViewerPub
 		r.host.send(payload)
+		return nil
+
+	case OpJoinEarly:
+		if !v.early {
+			return nil // an older streamer; joined makes the viewer send join_req
+		}
+		var body JoinEarly
+		if err := m.Into(&body, SessionID{}); err != nil {
+			return err
+		}
+		if v.pub != nil || body.RoomID != roomID || body.PreferredLayer > TrackLow {
+			return refuse(quictransport.CodeProtocolError, "unexpected join_early")
+		}
+		if err := m.Verify(body.ViewerPub); err != nil {
+			return err
+		}
+		if err := v.seq.accept(body.MsgSeq); err != nil {
+			return err
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if err := v.announceLocked(body.ViewerPub); err != nil {
+			return err
+		}
+		v.start = &ReadyMedia{SupportsDatagram: body.SupportsDatagram, PreferredLayer: body.PreferredLayer}
+		r.host.send(r.message(OpJoinFor, &JoinFor{ViewerID: v.id, Request: payload}))
 		return nil
 
 	case OpReadyMedia:
@@ -173,8 +207,10 @@ func (v *subscriber) message(payload []byte, joining *time.Timer) error {
 		if body.ViewerID != v.id || body.PreferredLayer > TrackLow {
 			return refuse(quictransport.CodeProtocolError, "invalid ready_media")
 		}
-		joining.Stop()
-		v.ready(body)
+		v.joining.Stop()
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		v.readyLocked(body)
 		return nil
 
 	case OpPLI:
@@ -193,6 +229,19 @@ func (v *subscriber) message(payload []byte, joining *time.Timer) error {
 	}
 }
 
+// announceLocked takes the key of a viewer that asks the streamer for the
+// session keys. Callers hold room.mu.
+func (v *subscriber) announceLocked(pub ed25519.PublicKey) error {
+	if _, kicked := v.room.revoked[string(pub)]; kicked {
+		return refuse(quictransport.CodeAuthFailed, "this viewer was removed by the streamer")
+	}
+	if v.room.host == nil {
+		return refuse(quictransport.CodeTimeout, "the streamer is reconnecting, try again")
+	}
+	v.pub = pub
+	return nil
+}
+
 func (v *subscriber) signed(m Control, body controlBody) error {
 	if v.pub == nil {
 		return refuse(quictransport.CodeProtocolError, "%s before join_req", m.Op)
@@ -206,12 +255,10 @@ func (v *subscriber) signed(m Control, body controlBody) error {
 	return v.seq.accept(body.base().MsgSeq)
 }
 
-// ready starts the media flow, or changes the preferred layer of a viewer
-// that already receives it.
-func (v *subscriber) ready(body ReadyMedia) {
+// readyLocked starts the media flow, or changes the preferred layer of a
+// viewer that already receives it. Callers hold room.mu.
+func (v *subscriber) readyLocked(body ReadyMedia) {
 	r := v.room
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	now := time.Now()
 	v.preferred = body.PreferredLayer
 	target := v.preferred
