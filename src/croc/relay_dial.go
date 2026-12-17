@@ -150,6 +150,16 @@ func (c *Client) connectRelayControlContext(ctx context.Context, addresses ...st
 	}
 	stopClose := context.AfterFunc(ctx, connection.Close)
 	banner, externalIP, capability, err := tcp.HandshakeTCPServerCapability(connection, c.Options.RelayPassword, c.Options.RoomName)
+	if errors.Is(err, tcp.ErrDirectAdmissionUnsupported) && ctx.Err() == nil {
+		// An older relay: once more with the PAKE handshake.
+		stopClose()
+		connection.Close()
+		if connection, address, err = raceRelayTCP(ctx, []string{address}, 5*time.Second, relayHappyEyeballsDelay); err != nil {
+			return relayControlResult{}, err
+		}
+		stopClose = context.AfterFunc(ctx, connection.Close)
+		banner, externalIP, capability, err = tcp.HandshakeTCPServerLegacy(connection, c.Options.RelayPassword, c.Options.RoomName)
+	}
 	closeStopped := stopClose()
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		connection.Close()

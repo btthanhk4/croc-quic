@@ -26,16 +26,19 @@ import (
 )
 
 type server struct {
-	host         string
-	port         string
-	debugLevel   string
-	banner       string
-	password     string
-	roomPaired   func()
-	roomProtocol func(RoomProtocol)
-	relayEvent   func(string)
-	rooms        roomMap
-	started      chan struct{}
+	// noDirectAdmission makes the relay behave like one older than direct
+	// admission (tests of the client's fallback).
+	noDirectAdmission bool
+	host              string
+	port              string
+	debugLevel        string
+	banner            string
+	password          string
+	roomPaired        func()
+	roomProtocol      func(RoomProtocol)
+	relayEvent        func(string)
+	rooms             roomMap
+	started           chan struct{}
 
 	maxPendingHandshakes          int
 	maxPendingHandshakesPerSource int
@@ -528,7 +531,7 @@ func (s *server) clientHandshake(c *comm.Comm, deadline, firstMessageDeadline ti
 		}
 		return handshakeResult{room: request.Room, fast: true}, nil
 	}
-	if request, ok := decodeDirectAdmissionRequest(Abytes); ok {
+	if request, ok := decodeDirectAdmissionRequest(Abytes); ok && !s.noDirectAdmission {
 		return s.directHandshake(c, request, send)
 	}
 	// Initialize PAKE only after the peer has sent its first complete frame.
@@ -1024,8 +1027,19 @@ func ConnectToTCPServerControlContext(ctx context.Context, address, password, ro
 		return
 	}
 	stopClose := context.AfterFunc(ctx, c.Close)
-	defer stopClose()
+	defer func() { stopClose() }()
 	banner, ipaddr, capability, err = HandshakeTCPServerCapability(c, password, room)
+	if errors.Is(err, ErrDirectAdmissionUnsupported) && ctx.Err() == nil {
+		// An older relay: once more with the PAKE handshake.
+		stopClose()
+		c.Close()
+		if c, err = comm.NewConnectionContext(ctx, address, timelimit...); err != nil {
+			log.Debug(err)
+			return nil, "", "", "", err
+		}
+		stopClose = context.AfterFunc(ctx, c.Close)
+		banner, ipaddr, capability, err = HandshakeTCPServerLegacy(c, password, room)
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		err = ctxErr
 	}
@@ -1100,10 +1114,19 @@ func HandshakeTCPServer(c *comm.Comm, password, room string) (banner string, ipa
 // HandshakeTCPServerCapability is HandshakeTCPServer plus the optional opaque
 // data-port capability advertised by an upgraded relay.
 func HandshakeTCPServerCapability(c *comm.Comm, password, room string) (banner string, ipaddr string, capability string, err error) {
-	defer func() { err = redact.Error(err, password, room) }()
 	if useDirectAdmission(c) {
+		defer func() { err = redact.Error(err, password, room) }()
 		return handshakeDirect(c, password, room)
 	}
+	return HandshakeTCPServerLegacy(c, password, room)
+}
+
+// HandshakeTCPServerLegacy runs croc v11's handshake: a PAKE with the relay,
+// then the password and the room encrypted with its key. Callers use it on a
+// new connection when HandshakeTCPServerCapability reports
+// ErrDirectAdmissionUnsupported, i.e. an older croc-quic relay.
+func HandshakeTCPServerLegacy(c *comm.Comm, password, room string) (banner string, ipaddr string, capability string, err error) {
+	defer func() { err = redact.Error(err, password, room) }()
 
 	// get PAKE connection with server to establish strong key to transfer info
 	A, err := pake.InitCurve(weakKey, 0, "siec")

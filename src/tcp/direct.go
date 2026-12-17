@@ -30,6 +30,11 @@ const (
 	LegacyRelayHandshakeEnv = "CROC_LEGACY_RELAY_HANDSHAKE"
 )
 
+// ErrDirectAdmissionUnsupported: the relay did not answer the direct
+// admission request, as a croc-quic relay older than it does. The caller can
+// retry with HandshakeTCPServerLegacy on a new connection.
+var ErrDirectAdmissionUnsupported = errors.New("the relay does not support direct admission")
+
 type directAdmissionRequest struct {
 	Password string `json:"password"`
 	Room     string `json:"room"`
@@ -102,12 +107,17 @@ func handshakeDirect(c *comm.Comm, password, room string) (banner, ipaddr, capab
 	}
 	data, err := c.Receive()
 	if err != nil {
+		// An older relay reads the request as the start of its PAKE, fails
+		// and closes the stream.
+		err = fmt.Errorf("%w: %v", ErrDirectAdmissionUnsupported, err)
 		return
 	}
 	if !strings.Contains(string(data), "|||") {
 		if bytes.Equal(data, []byte(ErrBadPassword.Error())) {
 			err = ErrBadPassword
 		} else {
+			// Not an older relay, which would have closed the stream:
+			// no retry.
 			err = errors.New("invalid relay response")
 		}
 		return

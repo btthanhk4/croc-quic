@@ -39,3 +39,20 @@ func TestDirectAdmissionRequestCodec(t *testing.T) {
 		}
 	}
 }
+
+// TestDirectAdmissionFallback: against a relay older than direct admission,
+// the client retries with the PAKE handshake on a new connection.
+func TestDirectAdmissionFallback(t *testing.T) {
+	_, _, address := startSourceHandshakeServer(t, func(s *server) error {
+		s.noDirectAdmission = true
+		return nil
+	})
+	c, banner, _, _, err := ConnectToTCPServerControl(address, "pass123", "fallback-room")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if banner != "ok" {
+		t.Fatalf("banner %q", banner)
+	}
+}

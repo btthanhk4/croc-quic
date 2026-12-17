@@ -157,7 +157,10 @@ function scheduleSnapshots(canvasOf) {
 const H264 = 'avc1.42E01F';
 // Audio playout: margin after the slowest recent packet, and the excess
 // buffer that makes the Player drop a packet to catch up.
-const AUDIO_MARGIN = 0.02, AUDIO_SHRINK = 0.03;
+const AUDIO_MARGIN = 0.02, AUDIO_SHRINK = 0.03, VIDEO_DECODE_MARGIN = 0.02;
+// One black 1280x720 H.264 keyframe (Annex B, Constrained Baseline), encoded by
+// Edge's WebCodecs encoder, for the decoder warm-up (Player.warmUp).
+const WARMUP_KEYFRAME = 'AAAAAWdCAB+LZIFAFum4CGgIJoIhGSAAAAABaM48gAAAASWIgAFCH///D0UAA/5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTw==';
 const LAYERS = {
   [TRACK_HIGH]: { width: 1280, height: 720, fps: 30, bitrate: 2_000_000 },
   [TRACK_LOW]: { width: 640, height: 360, fps: 24, bitrate: 300_000 },
@@ -693,11 +696,31 @@ const player = {
     scheduleSnapshots(() => $('canvas'));
   },
 
-  // warmUp runs one keyframe through the decoder before croc joins the room:
+  // warmUp runs one keyframe through the decoder while croc joins the room:
   // the first decode starts the platform decoder, which can take more than
-  // half a second, and that should not delay the first picture.
+  // half a second, and that should not delay the first picture. The keyframe
+  // is WARMUP_KEYFRAME, so no video encoder has to start first (that took
+  // about a second more); a page whose decoder rejects it encodes one.
   async warmUp() {
     const t0 = performance.now();
+    let ok = false, method = 'embedded';
+    try {
+      const data = Uint8Array.from(atob(WARMUP_KEYFRAME), (c) => c.charCodeAt(0));
+      this.warming = true;
+      this.decoder.decode(new EncodedVideoChunk({ type: 'key', timestamp: 0, data }));
+      await this.decoder.flush();
+      ok = true;
+    } catch {
+      await new Promise((r) => setTimeout(r, 0)); // the decoder is being replaced
+      method = 'encoder';
+      ok = await this.warmUpWithEncoder();
+    }
+    this.warming = false;
+    this.needKey = true;
+    sendJSON({ type: 'player_ready', warmup_ms: Math.round(performance.now() - t0), warmed: ok, warmup_method: method });
+  },
+
+  async warmUpWithEncoder() {
     let ok = false;
     try {
       let chunk = null;
@@ -717,9 +740,7 @@ const player = {
         ok = true;
       }
     } catch { /* no encoder here: the first frame pays for the start-up */ }
-    this.warming = false;
-    this.needKey = true;
-    sendJSON({ type: 'player_ready', warmup_ms: Math.round(performance.now() - t0), warmed: ok });
+    return ok;
   },
 
   makeDecoder() {
@@ -735,6 +756,13 @@ const player = {
   onFrame(track, key, ts, data) {
     if (track === TRACK_AUDIO) { this.onAudio(ts, data); return; }
     if (this.originMs) this.arrival.video.push(Date.now() - (this.originMs + ts));
+    if (this.audioCtx && this.unmuted) {
+      // The audio clock must wait for the picture too: keep when video
+      // frames arrive, on the audio context's clock (see playAudio).
+      const vt = this.videoTransits || (this.videoTransits = []);
+      vt.push(this.audioCtx.currentTime - ts / 1000);
+      if (vt.length > 60) vt.shift();
+    }
     if (!this.firstChunk) {
       this.firstChunk = true;
       sendJSON({ type: 'page_event', event: 'first_chunk', wall_ms: Date.now(), key, ts_ms: ts });
@@ -870,8 +898,8 @@ const player = {
     ad.copyTo(buffer.getChannelData(0), { planeIndex: 0, format: 'f32-planar' });
     ad.close();
     // Play AUDIO_MARGIN after the slowest packet of the last two seconds
-    // (100 packets of 20 ms), so the buffer follows the jitter of the path
-    // instead of a fixed 60 ms. A packet that would play late moves the
+    // (100 packets of 20 ms, and 60 video frames), so the buffer follows the
+    // jitter of the path instead of a fixed 60 ms. A packet that would play late moves the
     // anchor later at once; a buffer longer than needed shrinks by dropping
     // one 20 ms packet at most every half second.
     const arrived = this.arrivedAt.get(Math.round(ts * 1000));
@@ -879,7 +907,12 @@ const player = {
     const transits = this.transits || (this.transits = []);
     transits.push((arrived ?? ctx.currentTime) - ts);
     if (transits.length > 100) transits.shift();
-    const want = Math.max(...transits) + AUDIO_MARGIN;
+    // The picture of a moment must be decoded before its sound is heard, or
+    // the Player drops it as late: video frames, keyframes most, arrive later
+    // than the audio of the same moment.
+    const vt = this.videoTransits || [];
+    const video = vt.length ? Math.max(...vt) + VIDEO_DECODE_MARGIN : -Infinity;
+    const want = Math.max(Math.max(...transits), video) + AUDIO_MARGIN;
     if (this.audioOffset === null || ts + this.audioOffset < ctx.currentTime + 0.005 || want - this.audioOffset > 0.08) {
       this.audioOffset = Math.max(want, ctx.currentTime + 0.01 - ts);
       this.reanchors = (this.reanchors || 0) + 1;

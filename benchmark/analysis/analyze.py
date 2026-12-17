@@ -107,6 +107,9 @@ COMPARISONS = {
            "point_pairs": [("N1-loss1", "N4-loss1"), ("N1-loss0", "N4-loss0")]},
     "E6": {"systems": [], "points": {"reference": "chunk32KiB"}},
     "E7": {"systems": [("baseline", "quic")], "points": {"reference": "gso-off"}},
+    # Speed changes of 17/12: quic-reno is croc-quic before them.
+    "OPT1": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
+    "OPT2": {"systems": [("quic-reno", "quic"), ("baseline", "quic"), ("baseline", "quic-reno")]},
 }
 DEFAULT_COMPARISONS = {"systems": [("baseline", "quic")]}
 
