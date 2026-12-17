@@ -166,7 +166,7 @@ Hướng cải thiện (chưa làm): streamer coi hàng đợi upload đứng y�
 - **Đổi nguồn nóng:**
   - Lượt A (webcam giả → canvas → webcam → canvas): viewer không bị ngắt, hình liên tục.
   - Lượt B: webcam giả của Edge headless báo `Requested device not found` khi mở lại giữa phiên, hình đứng 14 s rồi chạy lại khi về canvas; viewer vẫn giữ kết nối.
-  - Màn hình, tệp MP4 và camera thật chưa thử, vì chế độ headless không có chúng.
+  - Tệp MP4 và màn hình giả của trình duyệt thử sau, ngày 18/12, cùng với webcam giả (`benchmark/results/demo-rehearsal-20261218/`). Camera thật và màn hình thật vẫn chưa thử.
 
 ## 6. Đo qua Internet với relay đã triển khai
 

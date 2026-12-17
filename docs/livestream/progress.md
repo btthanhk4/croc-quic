@@ -22,7 +22,7 @@
 ## Còn mở
 
 - Với AudioClock, độ trễ tăng khoảng 57 ms khi laptop khựng lúc mở thêm trình duyệt và không giảm lại; chưa rõ nguyên nhân.
-- Màn hình, tệp MP4 và camera thật chưa thử (Edge headless không có).
+- Camera thật và màn hình thật chưa thử. Tệp MP4, và màn hình cùng webcam giả của trình duyệt, đã thử ngày 18/12 (`benchmark/results/demo-rehearsal-20261218/`). Webcam giả có lượt bị chính Edge làm mất (`Requested device not found`).
 - Nên thêm `Viewer.RequestKeyframe()` cho trang tải lại; hiện bridge giữ bản sao GOP gần nhất.
 
 ## Quyết định thiết kế lệch đặc tả gốc (ghi vào spec.md)
