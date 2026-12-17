@@ -708,18 +708,3 @@ func (r *room) snapshot(track uint8) []*packet {
 func (r *room) live(track uint8, now time.Time) bool {
 	return !r.cache[track].last.IsZero() && now.Sub(r.cache[track].last) < 2*time.Second
 }
-
-// viewerIDs lists the viewers of a room, for tests.
-func (h *Hub) viewerIDs(roomID string) []uint32 {
-	r := h.lookup(roomID)
-	if r == nil {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	ids := make([]uint32, 0, len(r.viewers))
-	for id := range r.viewers {
-		ids = append(ids, id)
-	}
-	return ids
-}
