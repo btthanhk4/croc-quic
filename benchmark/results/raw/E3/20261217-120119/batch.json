@@ -1,0 +1,870 @@
+{
+ "config": {
+  "id": "E3",
+  "title": "Packet loss on leg 2",
+  "hypotheses": [
+   "H3"
+  ],
+  "seed": 20261217,
+  "warmups": 2,
+  "runs": 10,
+  "systems": [
+   "baseline",
+   "quic"
+  ],
+  "defaults": {
+   "workload": "20MiB",
+   "rtt_ms": 20,
+   "loss_pct": 0,
+   "rate_mbit": 100,
+   "parallel": 4,
+   "chunk_size": 32768,
+   "offload": false,
+   "gso": false
+  },
+  "points": [
+   {
+    "loss_pct": 0
+   },
+   {
+    "loss_pct": 0.1
+   },
+   {
+    "loss_pct": 0.5
+   },
+   {
+    "loss_pct": 1
+   },
+   {
+    "loss_pct": 2
+   },
+   {
+    "loss_pct": 5
+   },
+   {
+    "loss_pct": 0,
+    "rtt_ms": 100,
+    "label": "rtt100-loss0"
+   },
+   {
+    "loss_pct": 1,
+    "rtt_ms": 100,
+    "label": "rtt100-loss1"
+   },
+   {
+    "loss_pct": 5,
+    "rtt_ms": 100,
+    "label": "rtt100-loss5"
+   }
+  ],
+  "estimate": {
+   "runs": 216,
+   "operating_points": 9,
+   "seconds": 4740,
+   "hours": 1.32,
+   "per_cell_seconds": {
+    "baseline 20MiB": 799,
+    "baseline rtt100-loss0": 117,
+    "baseline rtt100-loss1": 451,
+    "baseline rtt100-loss5": 891,
+    "quic 20MiB": 799,
+    "quic rtt100-loss0": 117,
+    "quic rtt100-loss1": 451,
+    "quic rtt100-loss5": 891
+   },
+   "written": "2026-12-17T12:00:49+00:00"
+  },
+  "notes": [
+   "Scope: 20 MiB instead of 100 MiB. Loss-limited TCP at 5% and RTT 100 ms reaches about 0.3 MB/s (Mathis), so a 100 MiB run would take about 6 minutes; goodput is a steady-state rate, so the smaller file changes run time, not the comparison."
+  ]
+ },
+ "config_hash": "dacb4609f09f604780a23a37cff0b068788c52beac502f34feb06686730fbf8b",
+ "batch": "20261217-120119",
+ "environment": {
+  "kernel": "7.0.0-1021-aws",
+  "machine": "x86_64",
+  "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+  "cpu_count": 2,
+  "wsl2": false,
+  "host": {
+   "sys_vendor": "Amazon EC2",
+   "product_name": "m7i-flex.large",
+   "mem_total_mib": 7775
+  },
+  "thread_siblings": {
+   "cpu0": "0-1",
+   "cpu1": "0-1"
+  },
+  "node_cpus": "shared: the nodes are not pinned and share every CPU",
+  "net.ipv4.tcp_congestion_control": "cubic",
+  "net.ipv4.tcp_congestion_control@cq-rly": "cubic",
+  "net.core.rmem_max": "16777216",
+  "net.core.rmem_max@cq-rly": "16777216",
+  "net.core.wmem_max": "16777216",
+  "net.core.wmem_max@cq-rly": "16777216",
+  "net.ipv4.tcp_rmem": "4096\t131072\t33554432",
+  "net.ipv4.tcp_rmem@cq-rly": "4096\t131072\t33554432",
+  "net.ipv4.tcp_wmem": "4096\t16384\t4194304",
+  "net.ipv4.tcp_wmem@cq-rly": "4096\t16384\t4194304",
+  "net.core.default_qdisc": "fq_codel",
+  "net.core.default_qdisc@cq-rly": "",
+  "quic_go_congestion_control": "Reno (quic-go v0.66.0 default; croc-quic leaves it unchanged)",
+  "ethtool_k": {
+   "cq-snd/va-snd": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   },
+   "cq-rly/va-rly": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   },
+   "cq-rly/vb-rly": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   },
+   "cq-rcv/vb-rcv": {
+    "tcp-segmentation-offload": "off",
+    "generic-segmentation-offload": "off",
+    "generic-receive-offload": "off",
+    "tx-udp-segmentation": "off",
+    "rx-udp-gro-forwarding": "off"
+   }
+  },
+  "mtu": {
+   "va-snd": "1500",
+   "vb-rly": "1500"
+  },
+  "tools": {
+   "tc": "/usr/sbin/tc",
+   "iperf3": "/usr/bin/iperf3",
+   "tcpdump": "/usr/bin/tcpdump",
+   "nft": "/usr/sbin/nft",
+   "ethtool": "/usr/sbin/ethtool"
+  },
+  "clock": {
+   "tick": 10000,
+   "freq_ppm": 0.41,
+   "offset": 0,
+   "status": "0x2000",
+   "adjtimex_state": 0,
+   "hv_timesync_implicit": null,
+   "timesyncd": "inactive",
+   "host_offset_ms": null,
+   "held": true
+  },
+  "clock_rate_5s": {
+   "seconds_raw": 5.000137,
+   "monotonic_over_raw": 1.0,
+   "realtime_minus_monotonic_ms": 0.003
+  },
+  "writeback": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10",
+   "held": true
+  }
+ },
+ "clock_hold": {
+  "before": {
+   "tick": 10000,
+   "freq_ppm": 0.428,
+   "offset": 0,
+   "status": "0x2000",
+   "adjtimex_state": 0,
+   "hv_timesync_implicit": null,
+   "timesyncd": "inactive",
+   "host_offset_ms": null,
+   "held": false
+  },
+  "at": "2026-12-17T12:00:49+00:00",
+  "settle": {
+   "settled": true,
+   "windows": [
+    {
+     "seconds_raw": 10.000351,
+     "monotonic_over_raw": 1.000001,
+     "realtime_minus_monotonic_ms": -0.007,
+     "tick": 10000,
+     "host_offset_ms": null
+    },
+    {
+     "seconds_raw": 10.00014,
+     "monotonic_over_raw": 1.0,
+     "realtime_minus_monotonic_ms": 0.002,
+     "tick": 10000,
+     "host_offset_ms": null
+    },
+    {
+     "seconds_raw": 10.000128,
+     "monotonic_over_raw": 1.0,
+     "realtime_minus_monotonic_ms": 0.002,
+     "tick": 10000,
+     "host_offset_ms": null
+    }
+   ]
+  },
+  "after": {
+   "tick": 10000,
+   "freq_ppm": 0.41,
+   "offset": 0,
+   "status": "0x2000",
+   "adjtimex_state": 0,
+   "hv_timesync_implicit": null,
+   "timesyncd": "inactive",
+   "host_offset_ms": null,
+   "held": true
+  }
+ },
+ "writeback_hold": {
+  "before": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10"
+  },
+  "at": "2026-12-17T12:01:19+00:00",
+  "after": {
+   "vm.dirty_bytes": "0",
+   "vm.dirty_background_bytes": "0",
+   "vm.dirty_ratio": "20",
+   "vm.dirty_background_ratio": "10"
+  }
+ },
+ "bench_user_linger": true,
+ "binaries": {
+  "baseline": {
+   "path": "/home/ubuntu/bench/bin/croc-baseline",
+   "sha256": "407f93d587a6cf2209628fd9f815add43ec5b4e1663ba3ed8f91cc12b975125d",
+   "git": ""
+  },
+  "quic": {
+   "path": "/home/ubuntu/bench/bin/croc-quic",
+   "sha256": "53e5fc6e301be3283ff2f35f37069334094b5c7f9efe90fa42568620fce9001e",
+   "git": ""
+  },
+  "quic-prev": {
+   "path": "/home/ubuntu/bench/bin/croc-quic-prev",
+   "sha256": "82eb6ea909d82ba896d8fe579d21948442696d55f052de70e30f8a7feaf86d10"
+  }
+ },
+ "order_seed": 20261217,
+ "verification": {
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": \"rtt100-loss1\", \"loss_pct\": 1, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 100, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 100.0,
+   "loss_pct": 1.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 50.066,
+      "avg_ms": 50.146,
+      "max_ms": 50.75,
+      "mdev_ms": 0.123,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 50.075,
+      "avg_ms": 50.124,
+      "max_ms": 50.468,
+      "mdev_ms": 0.078,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 100.141,
+   "rtt_error_pct": 0.14100000000000534,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 5.590377889618698,
+    "retransmits": 23
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.04464674035304,
+    "lost_percent": 1.0516312955337346,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46866,
+     "packets_dropped": 503,
+     "drop_pct": 1.0618759104055395
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 25ms seed 15109346483790453801\n Sent 10024 bytes 104 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 25ms seed 13928396798412920433\n Sent 10024 bytes 104 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 25ms loss 1% rate 100Mbit seed 15037784926658742420\n Sent 60552343 bytes 48534 pkt (dropped 526, overlimits 0 requeues 0) \n backlog 66b 1p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 25ms seed 10111020018506277126\n Sent 113548 bytes 1489 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 25.0,
+    "quarter_ms": 25.0,
+    "steps": [
+     {
+      "quarter_ms": 25.0,
+      "rtt_measured_ms": 100.131,
+      "error_pct": 0.131
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 1, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 1.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.038,
+      "avg_ms": 10.183,
+      "max_ms": 10.429,
+      "mdev_ms": 0.095,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.089,
+      "avg_ms": 10.186,
+      "max_ms": 10.514,
+      "mdev_ms": 0.101,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.127000000000002,
+   "rtt_error_pct": 0.6350000000000122,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 13.62653248435319,
+    "retransmits": 36
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.1188912213088,
+    "lost_percent": 0.9749866950505588,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46532,
+     "packets_dropped": 458,
+     "drop_pct": 0.9746754628644393
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 19824 bytes 204 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 19894 bytes 205 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms loss 1% rate 100Mbit seed 15037784926658742420\n Sent 123830157 bytes 98808 pkt (dropped 1021, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 302696 bytes 4198 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.113,
+      "error_pct": 0.565
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": \"rtt100-loss5\", \"loss_pct\": 5, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 100, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 100.0,
+   "loss_pct": 5.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 50.061,
+      "avg_ms": 50.14,
+      "max_ms": 50.776,
+      "mdev_ms": 0.113,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 50.077,
+      "avg_ms": 50.134,
+      "max_ms": 50.351,
+      "mdev_ms": 0.062,
+      "loss_pct": 8.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 100.138,
+   "rtt_error_pct": 0.13800000000000523,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 1.0481944572175728,
+    "retransmits": 16
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 85.3411739722409,
+    "lost_percent": 5.12522701355746,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 44912,
+     "packets_dropped": 2456,
+     "drop_pct": 5.184934977199798
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 25ms seed 15109346483790453801\n Sent 29694 bytes 305 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 25ms seed 13928396798412920433\n Sent 29694 bytes 305 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 25ms loss 5% rate 100Mbit seed 15037784926658742420\n Sent 180089448 bytes 144148 pkt (dropped 3498, overlimits 0 requeues 0) \n backlog 66b 1p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 25ms seed 10111020018506277126\n Sent 334473 bytes 4598 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 25.0,
+    "quarter_ms": 25.0,
+    "steps": [
+     {
+      "quarter_ms": 25.0,
+      "rtt_measured_ms": 100.142,
+      "error_pct": 0.142
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": \"rtt100-loss0\", \"loss_pct\": 0, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 100, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 100.0,
+   "loss_pct": 0.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 50.072,
+      "avg_ms": 50.118,
+      "max_ms": 50.48,
+      "mdev_ms": 0.079,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 50.073,
+      "avg_ms": 50.124,
+      "max_ms": 50.328,
+      "mdev_ms": 0.047,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 100.14500000000001,
+   "rtt_error_pct": 0.14500000000001023,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 88.40212159977713,
+    "retransmits": 0
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.9950266992461,
+    "lost_percent": 0,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 47366,
+     "packets_dropped": 0,
+     "drop_pct": 0.0
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 25ms seed 15109346483790453801\n Sent 39578 bytes 407 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 25ms seed 13928396798412920433\n Sent 39578 bytes 407 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 25ms rate 100Mbit seed 15037784926658742420\n Sent 275778599 bytes 215981 pkt (dropped 3498, overlimits 0 requeues 0) \n backlog 66b 1p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 25ms seed 10111020018506277126\n Sent 1148506 bytes 16867 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 25.0,
+    "quarter_ms": 25.0,
+    "steps": [
+     {
+      "quarter_ms": 25.0,
+      "rtt_measured_ms": 100.15,
+      "error_pct": 0.15
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 0.5, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 0.5,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.051,
+      "avg_ms": 10.154,
+      "max_ms": 10.371,
+      "mdev_ms": 0.084,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.056,
+      "avg_ms": 10.177,
+      "max_ms": 10.576,
+      "mdev_ms": 0.098,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.107,
+   "rtt_error_pct": 0.5349999999999966,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 23.409933626763085,
+    "retransmits": 27
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.52918656153484,
+    "lost_percent": 0.519436283901733,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46744,
+     "packets_dropped": 244,
+     "drop_pct": 0.5192815186856219
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 49448 bytes 508 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 49448 bytes 508 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms loss 0.5% rate 100Mbit seed 15037784926658742420\n Sent 343069698 bytes 268945 pkt (dropped 3770, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 1376909 bytes 20215 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.114,
+      "error_pct": 0.57
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 5, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 5.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.06,
+      "avg_ms": 10.177,
+      "max_ms": 10.575,
+      "mdev_ms": 0.109,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.076,
+      "avg_ms": 10.157,
+      "max_ms": 10.391,
+      "mdev_ms": 0.071,
+      "loss_pct": 12.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.136000000000003,
+   "rtt_error_pct": 0.6800000000000139,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 4.19282533026686,
+    "retransmits": 50
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 85.38228872928227,
+    "lost_percent": 5.11728894376091,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 44580,
+     "packets_dropped": 2412,
+     "drop_pct": 5.132788559754852
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 59248 bytes 608 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 59248 bytes 608 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms loss 5% rate 100Mbit seed 15037784926658742420\n Sent 400161070 bytes 314772 pkt (dropped 6244, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 1437700 bytes 21036 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.133000000000003,
+      "error_pct": 0.665
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 0.1, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 0.1,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.05,
+      "avg_ms": 10.186,
+      "max_ms": 10.42,
+      "mdev_ms": 0.095,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.057,
+      "avg_ms": 10.183,
+      "max_ms": 10.451,
+      "mdev_ms": 0.095,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.107,
+   "rtt_error_pct": 0.5349999999999966,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 46.1212476845581,
+    "retransmits": 14
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.8933243902044,
+    "lost_percent": 0.114957210371695,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46934,
+     "packets_dropped": 54,
+     "drop_pct": 0.11492295905337532
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 69090 bytes 709 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 69090 bytes 709 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms loss 0.1% rate 100Mbit seed 15037784926658742420\n Sent 476728137 bytes 373895 pkt (dropped 6312, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 1865166 bytes 27387 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.111,
+      "error_pct": 0.555
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 0, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 0.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.044,
+      "avg_ms": 10.153,
+      "max_ms": 10.497,
+      "mdev_ms": 0.083,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.067,
+      "avg_ms": 10.215,
+      "max_ms": 10.511,
+      "mdev_ms": 0.112,
+      "loss_pct": 0.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.111,
+   "rtt_error_pct": 0.5550000000000033,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 94.6875618737444,
+    "retransmits": 0
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 89.99477508364765,
+    "lost_percent": 0,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46997,
+     "packets_dropped": 0,
+     "drop_pct": 0.0
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 78932 bytes 810 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 78932 bytes 810 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms rate 100Mbit seed 15037784926658742420\n Sent 574151731 bytes 446807 pkt (dropped 6312, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 2731407 bytes 40447 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.119,
+      "error_pct": 0.595
+     }
+    ]
+   }
+  },
+  "{\"chunk_size\": 32768, \"gso\": false, \"label\": null, \"loss_pct\": 2, \"offload\": false, \"parallel\": 4, \"rate_mbit\": 100, \"rtt_ms\": 20, \"workload\": \"20MiB\"}": {
+   "rtt_ms": 20.0,
+   "loss_pct": 2.0,
+   "rate_mbit": 100.0,
+   "ping_samples": [
+    {
+     "leg1": {
+      "ok": true,
+      "min_ms": 10.049,
+      "avg_ms": 10.167,
+      "max_ms": 10.474,
+      "mdev_ms": 0.091,
+      "loss_pct": 0.0
+     },
+     "leg2": {
+      "ok": true,
+      "min_ms": 10.086,
+      "avg_ms": 10.205,
+      "max_ms": 10.498,
+      "mdev_ms": 0.107,
+      "loss_pct": 2.0
+     }
+    }
+   ],
+   "rtt_measured_ms": 20.134999999999998,
+   "rtt_error_pct": 0.67499999999999,
+   "rtt_within_5pct": true,
+   "iperf3_tcp": {
+    "ok": true,
+    "protocol": "tcp",
+    "received_mbit": 6.98762310753096,
+    "retransmits": 39
+   },
+   "iperf3_udp": {
+    "ok": true,
+    "protocol": "udp",
+    "offered_mbit": 90.0,
+    "seconds": 5,
+    "summary": "sum_received",
+    "received_mbit": 88.24244692919073,
+    "lost_percent": 1.9455915534931245,
+    "netem": {
+     "direction": "rly->rcv",
+     "packets_sent": 46077,
+     "packets_dropped": 915,
+     "drop_pct": 1.9471399387129724
+    }
+   },
+   "qdisc": {
+    "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 88732 bytes 910 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 88732 bytes 910 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms loss 2% rate 100Mbit seed 15037784926658742420\n Sent 634261462 bytes 494905 pkt (dropped 7268, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+    "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 2816086 bytes 41630 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+   },
+   "calibration": {
+    "nominal_quarter_ms": 5.0,
+    "quarter_ms": 5.0,
+    "steps": [
+     {
+      "quarter_ms": 5.0,
+      "rtt_measured_ms": 20.124000000000002,
+      "error_pct": 0.62
+     }
+    ]
+   }
+  }
+ },
+ "finished": "2026-12-17T13:11:06+00:00",
+ "completed_runs": 216,
+ "planned_runs": 216,
+ "replacement_runs": {
+  "queued": 0,
+  "cap": 45
+ },
+ "qdisc_after": {
+  "snd->rly": "qdisc netem 8055: root refcnt 3 limit 25000 delay 5ms seed 15109346483790453801\n Sent 4762532114 bytes 3216016 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+  "rly->snd": "qdisc netem 8056: root refcnt 3 limit 25000 delay 5ms seed 13928396798412920433\n Sent 29501875 bytes 399434 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+  "rly->rcv": "qdisc netem 8057: root refcnt 3 limit 25000 delay 5ms loss 5% rate 100Mbit seed 15037784926658742420\n Sent 5384676365 bytes 3676486 pkt (dropped 60987, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n",
+  "rcv->rly": "qdisc netem 8058: root refcnt 3 limit 25000 delay 5ms seed 10111020018506277126\n Sent 127475114 bytes 1741218 pkt (dropped 0, overlimits 0 requeues 0) \n backlog 0b 0p requeues 0\n"
+ }
+}

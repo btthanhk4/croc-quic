@@ -39,7 +39,7 @@ BDP = băng thông × RTT, tính bằng byte (1 Mbit/s = 125 000 byte/s):
 | Điều khiển tắc nghẽn | Reno của quic-go đã vá: giả lập 4 luồng khi truyền tệp, bỏ qua mất gói ngẫu nhiên, cửa sổ đầu theo RTT (đoạn dưới bảng) | Reno (β = 0,7, cửa sổ đầu 32 gói, HyStart, pacing) | quic-go v0.66.0 chỉ có Reno (`internal/congestion/reno_sender.go`). Phía TCP dùng CUBIC mặc định của Linux. Hai bên vì vậy khác thuật toán; báo cáo phải tính đến điều này khi so goodput dưới mất gói (H3). |
 | Hàng đợi gói đã nhận của mỗi kết nối | 2.048 gói (vá) | 256 gói | 256 gói là 3 ms ở 1 Gbit/s, ngắn hơn một lần dọn rác hay một lần ghi đĩa chậm. Gói không vừa bị bỏ và phải gửi lại. |
 | Đọc và gửi theo lô (Linux, vá) | UDP_GRO; lô GSO 45 gói; tối đa 128 gói mỗi vòng | không GRO; lô 14 gói; 32 gói | Giảm số lời gọi hệ thống và số vòng lặp, tức CPU ở 1 Gbit/s. Không đổi gì trên đường truyền. |
-| GSO | tắt trong lab (`QUIC_GO_DISABLE_GSO=true`), trừ điểm `gso-on` của E7 | bật nếu kernel hỗ trợ | Giữ một biến số cố định; E7 đo riêng tác động CPU của GSO. |
+| GSO | tắt trong lab (`QUIC_GO_DISABLE_GSO=true`), trừ điểm `gso-on` của E7 | bật nếu kernel hỗ trợ | Giữ một biến số cố định; E7 đo riêng tác động CPU của GSO. Ở các batch trước 17/12, relay vẫn bật GSO (`results/invalid/README.md`). |
 | Bộ đệm socket UDP | quic-go xin 7 MiB; lab nâng `net.core.rmem_max`/`wmem_max` lên 16 MiB cho cả hai hệ thống | — | Không có trần này, quic-go chỉ nhận được bộ đệm mặc định (~208 KiB) và làm rơi gói ở 1 Gbit/s. |
 
 **Điều khiển tắc nghẽn (lệch D9).** D9 yêu cầu không sửa thuật toán. Ba chỗ dưới đây sửa Reno của quic-go, mỗi chỗ xử lý một điểm chậm đã đo được; mã ở `third_party/quic-go/internal/congestion` và `internal/ackhandler/congestion_croc.go`.
@@ -174,9 +174,9 @@ Số liệu lấy từ `benchmark/results/processed/<EXP>/summary.md` của các
 
 Cả ba đều khác biệt. Quyết định: giữ mặc định của quic-go, tức GSO bật khi kernel hỗ trợ. Lab chỉ tắt GSO để cố định một biến số.
 
-**Số stream (E5, batch `20261214-160054`).** Tệp 20 MiB, RTT 20 ms.
-- Không mất gói: N = 1…32 cho goodput 94,6–94,8 Mbit/s. N = 4 tốn 37,4 CPU-giây/GiB, N = 1 tốn 43,0.
-- Mất gói 1%: N stream trong một kết nối không tăng goodput (30,4–35,1 Mbit/s), vì mọi stream chung một cwnd. N kết nối thì có tăng: 93,5 Mbit/s ở N = 4.
+**Số stream (E5, batch `20261217-131137`).** Tệp 20 MiB, RTT 20 ms.
+- Không mất gói: N = 1…32 cho goodput 94,7 Mbit/s và 73,5–75,9 CPU-giây/GiB.
+- Mất gói 1%: N stream trong một kết nối không tăng goodput (18,0–19,1 Mbit/s), vì mọi stream chung một cwnd. N kết nối thì có tăng: 73,5 Mbit/s ở N = 4, 90,7 ở N = 8.
 - Quyết định: giữ `--streams` 4 làm mặc định.
 
 **Flow control (E2, batch `20261214-153129`).** Ở RTT 300 ms, 100 Mbit/s (BDP 3,75 MB), croc-quic đạt 88,3 Mbit/s, trong khi iperf3 TCP trên cùng đường đạt 66,7 Mbit/s. Cửa sổ 512 KiB → 16 MiB mỗi stream không phải nút cổ chai.
@@ -189,5 +189,5 @@ Cả ba đều khác biệt. Quyết định: giữ mặc định của quic-go,
 | AES-GCM | 13% | 20% |
 | đóng gói QUIC (cộng dồn) | — | 39% |
 
-Ở receiver, phần syscall là `recvmsg` cho từng gói, vì quic-go không dùng GRO khi nhận. Tổng CPU của receiver croc TCP chỉ bằng 23% receiver croc-quic.
+Ở receiver, phần syscall chủ yếu là nhận gói: quic-go không dùng GRO, nên kernel đưa từng gói lên ứng dụng (mỗi lần `recvmmsg` tối đa 8 gói). Bản hiện tại đã bật GRO (mục 2). Tổng CPU của receiver croc TCP chỉ bằng 23% receiver croc-quic.
 
