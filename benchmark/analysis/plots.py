@@ -451,7 +451,7 @@ def plot_opt6(s):
     for cell in s["cells"]:
         if cell["label"] not in rows:
             rows.append(cell["label"])
-    names = {"1000x4KiB": "1000 × 4 KiB", "1000x100KiB": "1000 × 100 KiB", "50x4MiB": "50 × 4 MiB",
+    names = {"200x4KiB": "200 × 4 KiB", "100x100KiB": "100 × 100 KiB", "50x4MiB": "50 × 4 MiB",
              "mixed200": "200 tệp 1 KiB–50 MiB"}
     pretty = []
     for r in rows:
