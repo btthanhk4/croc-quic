@@ -531,6 +531,42 @@ func TestPipelineLinks(t *testing.T) {
 	}
 }
 
+// TestPipelineEarlyDataWaitsAtTheReceiver: while the user thinks, all of the
+// early data reaches the receiver's QUIC buffers. Data that stayed at the relay
+// would use up the window that the control stream shares with it.
+func TestPipelineEarlyDataWaitsAtTheReceiver(t *testing.T) {
+	files := map[string][]byte{"big": pipelineBytes(1, earlyCredit+1<<20)}
+	var asked bool
+	result := runPipelineCase(t, pipelineCase{files: files, tweak: func(_, r *Client) {
+		r.Options.NoPrompt = false
+		r.Options.Prompt = func(context.Context, Question) (bool, error) {
+			asked = true
+			limit := time.Now().Add(40 * time.Second)
+			for {
+				var arrived uint64
+				for _, conn := range r.quic.Stats() {
+					arrived += conn.BytesReceived
+				}
+				if arrived >= earlyCredit {
+					return true, nil
+				}
+				if time.Now().After(limit) {
+					t.Errorf("only %d bytes have arrived before the answer", arrived)
+					return false, nil
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+	}})
+	if result.sendErr != nil || result.recvErr != nil {
+		t.Fatalf("sender: %v, receiver: %v", result.sendErr, result.recvErr)
+	}
+	if !asked || !usedPipeline(result.sender) {
+		t.Fatal("the pipeline or the question was skipped")
+	}
+	comparePipelineTrees(t, files, readPipelineTree(t, result.dir))
+}
+
 // TestPipelineSourceChanges: a file that changes while it is sent ends the
 // transfer with an error on both sides.
 func TestPipelineSourceChanges(t *testing.T) {

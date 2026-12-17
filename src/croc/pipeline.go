@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 
+	"github.com/schollz/croc/v11/src/quictransport"
 	"github.com/schollz/croc/v11/src/utils"
 )
 
@@ -59,9 +60,13 @@ const (
 	pipelineWindowUnits = 64
 
 	// earlyUnitID is the unit that the sender starts by itself; earlyCredit
-	// is how much of it goes out before the receiver's answer.
+	// is how much of it goes out before the receiver's answer, which may take
+	// as long as a user needs to read a question. All of it has to fit into
+	// the receiver's QUIC windows with room to spare: the streams share the
+	// window of the connection, and data that nobody reads yet must not hold
+	// up the file list and the hashes on the control stream.
 	earlyUnitID   = 1
-	earlyCredit   = 2 << 20
+	earlyCredit   = 8 << 20
 	earlyAccepted = "go"
 	earlyRefused  = "drop"
 
@@ -72,6 +77,8 @@ const (
 	unitHeaderSize = 12
 
 	hashSize = 8 // of xxhash, the only hash of the pipeline
+
+	_ = uint(quictransport.ClientInitialReceiveWindow - earlyCredit - 1<<20) // see earlyCredit
 
 	// maxUnitSize keeps the receiver's record of the chunks of a file below
 	// 1 GiB, whatever size the sender claims.

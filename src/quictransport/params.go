@@ -88,6 +88,16 @@ const (
 	InitialConnectionReceiveWindow = 512 << 10
 	MaxConnectionReceiveWindow     = 32 << 20
 
+	// ClientInitialReceiveWindow replaces both initial windows at a client of
+	// a file transfer. The sender's first data arrives while the user still
+	// reads the question whether to accept it, and stays in these windows
+	// until the answer (src/croc/pipeline.go, earlyCredit). Data that does not
+	// fit waits at the relay: it costs a round trip or more after the answer,
+	// and it would use up the window of the sender's connection to the relay,
+	// which the control stream shares. The relay keeps the small windows, so
+	// its memory per client does not grow.
+	ClientInitialReceiveWindow = 9 << 20
+
 	// RelayMaxIncomingStreams bounds concurrent bidirectional streams per
 	// client connection at the relay: 1 control stream and MaxStreams data
 	// streams, with headroom for a reconnect that overlaps old streams.
@@ -124,9 +134,9 @@ func ClientConfig() *quic.Config {
 		HandshakeIdleTimeout:           HandshakeIdleTimeout,
 		MaxIdleTimeout:                 MaxIdleTimeout,
 		KeepAlivePeriod:                KeepAlivePeriod,
-		InitialStreamReceiveWindow:     InitialStreamReceiveWindow,
+		InitialStreamReceiveWindow:     ClientInitialReceiveWindow,
 		MaxStreamReceiveWindow:         MaxStreamReceiveWindow,
-		InitialConnectionReceiveWindow: InitialConnectionReceiveWindow,
+		InitialConnectionReceiveWindow: ClientInitialReceiveWindow,
 		MaxConnectionReceiveWindow:     MaxConnectionReceiveWindow,
 		MaxIncomingStreams:             -1,
 		MaxIncomingUniStreams:          -1,
@@ -178,6 +188,8 @@ func LiveClientConfig() *quic.Config {
 	conf.MaxIncomingUniStreams = LiveClientUniStreams
 	conf.MaxIdleTimeout = LiveMaxIdleTimeout
 	conf.KeepAlivePeriod = LiveKeepAlivePeriod
+	conf.InitialStreamReceiveWindow = InitialStreamReceiveWindow
+	conf.InitialConnectionReceiveWindow = InitialConnectionReceiveWindow
 	conf.CongestionFlows = LiveCongestionFlows
 	return conf
 }

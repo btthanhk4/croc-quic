@@ -197,7 +197,7 @@ Giao thức của croc đi từng đơn vị dữ liệu một, mỗi đơn vị
 |---|---|---|
 | 1 | cả hai | Mở N data stream ngay khi thấy peer có feature, tức trong lúc PAKE còn chạy. Chưa gửi hay đọc gì trên đó trước khi peer chứng minh nó biết mã |
 | 2 | sender | `fileinfo`: danh sách tệp, gửi ngay khi PAKE xong. Không chờ băm: hash còn thiếu đi sau trong `file-hashes` |
-| 3 | sender | Đơn vị số 1 (tệp đầu, hoặc gói các tệp nhỏ đầu) đi liền sau danh sách, tối đa 2 MiB (`earlyCredit`) |
+| 3 | sender | Đơn vị số 1 (tệp đầu, hoặc gói các tệp nhỏ đầu) đi liền sau danh sách, tối đa 8 MiB (`earlyCredit`). Receiver giữ phần này trong cửa sổ nhận QUIC cho tới khi người dùng trả lời |
 | 4 | receiver | Để dữ liệu đó nằm yên trong bộ đệm QUIC tới khi người dùng đồng ý và nơi ghi đã được kiểm, rồi trả lời `go` hoặc `drop` trong `pull` đầu tiên |
 | 5 | receiver | `pull`: xin trước các đơn vị tiếp theo, tổng tối đa 32 MiB hoặc 64 đơn vị đang chờ; xin thêm khi dữ liệu tới |
 | 6 | receiver | `finished` sau khi mọi tệp đã ghi xong và đúng hash. Đây là tin nhắn cuối, không ai trả lời nó |

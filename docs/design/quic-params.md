@@ -28,9 +28,9 @@ BDP = băng thông × RTT, tính bằng byte (1 Mbit/s = 125 000 byte/s):
 | `HandshakeIdleTimeout` | 5 s | 5 s | quic-go hủy bắt tay sau 2 × giá trị này, nên relay không tới được thì báo lỗi trong 10 s. QO-2 cho phép tối đa 15 s. |
 | `MaxIdleTimeout` | 30 s | 30 s | Đủ dài cho room chờ (relay gửi keep-alive ứng dụng mỗi giây, client gửi PING QUIC mỗi 10 s), đủ ngắn để một peer chết bị phát hiện trong nửa phút. |
 | `KeepAlivePeriod` (client) | 10 s | tắt | Giữ kết nối và ánh xạ NAT khi client chờ trong room. 10 s < `MaxIdleTimeout`/2, và dưới timeout UDP của NAT thông thường (≥ 30 s). |
-| `InitialStreamReceiveWindow` | 512 KiB | 512 KiB | ≥ BDP của điểm mặc định (250 kB), nên điểm mặc định không phải chờ quic-go tăng cửa sổ. |
+| `InitialStreamReceiveWindow` | client truyền tệp: 9 MiB; relay và livestream: 512 KiB | 512 KiB | Relay: ≥ BDP của điểm mặc định (250 kB), nên điểm mặc định không phải chờ quic-go tăng cửa sổ. Client: xem đoạn dưới bảng. |
 | `MaxStreamReceiveWindow` | 16 MiB | 6 MB | ≥ 12,5 MB (1 Gbit/s × 100 ms): với `--streams 1`, một stream vẫn tự lấp đầy đường truyền lớn nhất. Mặc định 6 MB chỉ đủ cho 1 Gbit/s × 48 ms. |
-| `InitialConnectionReceiveWindow` | 512 KiB | 512 KiB | Như cửa sổ stream. |
+| `InitialConnectionReceiveWindow` | như trên | 512 KiB | Như cửa sổ stream. |
 | `MaxConnectionReceiveWindow` | 32 MiB | 15 MB | Cửa sổ kết nối chặn tổng mọi stream. 32 MiB ≈ 2,7 × 12,5 MB: nhiều stream cùng lúc vẫn không bị cửa sổ kết nối giới hạn trên đường lớn nhất. |
 | `MaxIncomingStreams` (relay) | 66 | 100 | 1 control + 32 data, nhân đôi cho lần kết nối lại chồng lên stream cũ. Giá trị nhỏ hơn mặc định để chặn một client mở vô hạn stream (S-8). |
 | `MaxIncomingStreams` (client) | −1 (không nhận) | 100 | Relay không bao giờ mở stream về client. |
@@ -39,6 +39,13 @@ BDP = băng thông × RTT, tính bằng byte (1 Mbit/s = 125 000 byte/s):
 | Điều khiển tắc nghẽn | Reno của quic-go (β = 0,7, cửa sổ khởi đầu 32 gói, HyStart, pacing) | Reno | quic-go v0.66.0 chỉ có Reno (`internal/congestion/reno_sender.go`). Phía TCP dùng CUBIC mặc định của Linux. Hai bên vì vậy khác thuật toán; báo cáo phải tính đến điều này khi so goodput dưới mất gói (H3). |
 | GSO | tắt trong lab (`QUIC_GO_DISABLE_GSO=true`), trừ điểm `gso-on` của E7 | bật nếu kernel hỗ trợ | Giữ một biến số cố định; E7 đo riêng tác động CPU của GSO. |
 | Bộ đệm socket UDP | quic-go xin 7 MiB; lab nâng `net.core.rmem_max`/`wmem_max` lên 16 MiB cho cả hai hệ thống | — | Không có trần này, quic-go chỉ nhận được bộ đệm mặc định (~208 KiB) và làm rơi gói ở 1 Gbit/s. |
+
+**Cửa sổ đầu 9 MiB ở client.** Sender gửi tối đa 8 MiB đầu tiên mà không chờ người nhận trả lời câu hỏi có nhận tệp hay không (`protocol.md` §4.2). Phần dữ liệu này nằm trong cửa sổ nhận của client tới khi có câu trả lời. Cửa sổ nhỏ hơn gây ra hai việc:
+
+- Phần không vừa nằm lại ở relay, nên sau câu trả lời vẫn phải chờ ít nhất một vòng. Đo bằng `lat.py` (RTT 290 ms, không giới hạn băng thông, trả lời sau 1,5 s, n = 5, trung vị từ lúc trả lời tới lúc tệp được xác minh): tệp 1 MiB cần 205 ms với cửa sổ 512 KiB và 2 ms với cửa sổ 4 MiB.
+- Mọi stream của một kết nối dùng chung cửa sổ kết nối. Dữ liệu chưa ai đọc chiếm cửa sổ này và làm chậm danh sách tệp trên control stream. Vì vậy cửa sổ phải lớn hơn phần gửi sớm ít nhất 1 MiB; `src/croc/pipeline.go` kiểm tra điều đó khi biên dịch.
+
+Cửa sổ chỉ là giới hạn, quic-go không cấp phát trước: client tốn tối đa 8 MiB bộ nhớ, và chỉ khi người dùng chưa trả lời. Relay giữ 512 KiB để bộ nhớ mỗi client không tăng.
 
 ## 3. Tham số của ứng dụng
 
