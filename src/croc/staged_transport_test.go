@@ -249,15 +249,18 @@ func TestStagedReceiverRelaySelectionFallsBackWithoutStandby(t *testing.T) {
 	attempt := newTailcatTestAttempt(nil)
 	var opened []int
 	var receive bool
+	openDone := make(chan struct{})
 	client.relayDataOpen = func(_ *transferAttemptState, indices []int, startReceive bool) error {
 		opened = append([]int(nil), indices...)
 		receive = startReceive
+		close(openDone)
 		return nil
 	}
 
 	if err := client.processTransportSelect(message.Message{Type: message.TypeTransportSelect, Message: string(TransportRelay)}, attempt); err != nil {
 		t.Fatal(err)
 	}
+	<-openDone // the streams open in the background
 	if !slices.Equal(opened, []int{0, 1, 2, 3}) || !receive {
 		t.Fatalf("normal relay activation = indices %v, receive %t", opened, receive)
 	}

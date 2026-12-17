@@ -53,6 +53,7 @@ type server struct {
 	joinLimitWindow               time.Duration
 	admissionLimits               *admissionLimiter
 	fastAdmission                 *RelayCapabilitySet
+	controlRooms                  controlRooms
 
 	// QUIC: the relay's TLS certificate (nil: DefaultServerCertificate),
 	// whether every client must complete a Retry round trip first, the
@@ -674,10 +675,14 @@ func (s *server) clientCommunication(c *comm.Comm, handshake handshakeResult) (r
 	}
 	var allowed bool
 	var reason string
-	if handshake.fast {
+	connection := quicConnection(c.Connection())
+	if handshake.fast || s.controlRooms.isDataStream(connection, room) {
 		allowed, reason = s.admissionLimits.allowRoomWithReason(room)
 	} else {
 		allowed, reason = s.admissionLimits.allowWithReason(canonicalSource(c.Connection().RemoteAddr()), room)
+		if allowed {
+			s.controlRooms.joined(connection, room)
+		}
 	}
 	if !allowed {
 		s.reportRelayEvent(reason)
@@ -1114,11 +1119,22 @@ func HandshakeTCPServer(c *comm.Comm, password, room string) (banner string, ipa
 // HandshakeTCPServerCapability is HandshakeTCPServer plus the optional opaque
 // data-port capability advertised by an upgraded relay.
 func HandshakeTCPServerCapability(c *comm.Comm, password, room string) (banner string, ipaddr string, capability string, err error) {
+	banner, ipaddr, capability, _, err = HandshakeTCPServerEarly(c, password, room, nil)
+	return
+}
+
+// HandshakeTCPServerEarly is HandshakeTCPServerCapability for a client that
+// already has frames for the peer in the room: with direct admission they are
+// sent in the same flight as the request, which saves a round trip to the
+// relay. earlySent is false when the relay uses the PAKE handshake; the caller
+// then sends them itself once it is admitted.
+func HandshakeTCPServerEarly(c *comm.Comm, password, room string, early [][]byte) (banner string, ipaddr string, capability string, earlySent bool, err error) {
 	if useDirectAdmission(c) {
 		defer func() { err = redact.Error(err, password, room) }()
-		return handshakeDirect(c, password, room)
+		return handshakeDirect(c, password, room, early)
 	}
-	return HandshakeTCPServerLegacy(c, password, room)
+	banner, ipaddr, capability, err = HandshakeTCPServerLegacy(c, password, room)
+	return banner, ipaddr, capability, false, err
 }
 
 // HandshakeTCPServerLegacy runs croc v11's handshake: a PAKE with the relay,

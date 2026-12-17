@@ -111,6 +111,9 @@ func (s *StreamConn) Write(p []byte) (int, error) {
 // CodeUserCancel instead, and after a failed attempt (Dialer.FailWith) with
 // that attempt's code.
 func (s *StreamConn) Close() error {
+	if s.isClosed() {
+		return nil
+	}
 	if s.abortCode != nil {
 		if code, abort := s.abortCode(); abort {
 			s.CloseWithError(code)
@@ -122,13 +125,7 @@ func (s *StreamConn) Close() error {
 		s.mu.Unlock()
 		return nil
 	}
-	s.closed = true
-	if s.drainOnClose && s.reads > 0 {
-		// net.Conn: Close unblocks a pending Read. CancelRead would also
-		// stop the drain below, so expire the read deadline instead. It is
-		// set under mu, so a concurrent SetReadDeadline cannot undo it.
-		_ = s.stream.SetReadDeadline(time.Now())
-	}
+	s.setClosed()
 	s.mu.Unlock()
 	_ = s.stream.Close()
 	if !s.drainOnClose {
@@ -137,6 +134,24 @@ func (s *StreamConn) Close() error {
 		s.finish()
 		return nil
 	}
+	s.drain(CodeCompleted)
+	return nil
+}
+
+// setClosed marks the stream as closed. The caller holds mu.
+func (s *StreamConn) setClosed() {
+	s.closed = true
+	if s.drainOnClose && s.reads > 0 {
+		// net.Conn: Close unblocks a pending Read. CancelRead would also
+		// stop the drain that follows, so expire the read deadline instead.
+		// It is set under mu, so a concurrent SetReadDeadline cannot undo it.
+		_ = s.stream.SetReadDeadline(time.Now())
+	}
+}
+
+// drain reads on until the relay has ended the stream in its turn, which shows
+// that it has seen how this side ended it.
+func (s *StreamConn) drain(code Code) {
 	go func() {
 		// quic-go runs one Read at a time: wait until the interrupted Read
 		// has returned before reading on with the drain deadline.
@@ -147,10 +162,9 @@ func (s *StreamConn) Close() error {
 		s.mu.Unlock()
 		_ = s.stream.SetReadDeadline(time.Now().Add(closeDrainTimeout))
 		_, _ = io.Copy(io.Discard, s.stream)
-		s.stream.CancelRead(quic.StreamErrorCode(CodeCompleted))
+		s.stream.CancelRead(quic.StreamErrorCode(code))
 		s.finish()
 	}()
-	return nil
 }
 
 // CloseGracefully delivers data already written followed by FIN, and asks
@@ -168,16 +182,23 @@ func (s *StreamConn) CloseGracefully(code Code) {
 	s.finish()
 }
 
-// CloseWithError aborts both directions of the stream with an application
-// error code (RESET_STREAM and STOP_SENDING, RFC 9000 §3.5).
+// CloseWithError aborts the stream with an application error code. The relay
+// aborts both directions at once (RESET_STREAM and STOP_SENDING, RFC 9000 §3.5).
+// A client sends RESET_STREAM alone: the relay answers it by aborting both
+// streams of the pair, and waiting for that answer (Done) is the only way to
+// know that the code has arrived.
 func (s *StreamConn) CloseWithError(code Code) {
 	s.mu.Lock()
 	alreadyClosed := s.closed
-	s.closed = true
+	s.setClosed()
 	s.mu.Unlock()
 	s.stream.CancelWrite(quic.StreamErrorCode(code))
+	if s.drainOnClose && !alreadyClosed {
+		s.drain(code)
+		return
+	}
 	s.stream.CancelRead(quic.StreamErrorCode(code))
-	if !alreadyClosed || !s.drainOnClose {
+	if !s.drainOnClose {
 		s.finish()
 	}
 }

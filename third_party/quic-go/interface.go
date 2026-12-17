@@ -205,6 +205,13 @@ type Config struct {
 	// croc-quic patch: one QUIC connection carries the data streams that croc
 	// over TCP sent on separate connections, each with its own window.
 	CongestionFlows int
+
+	// TolerateRandomLoss keeps the congestion window when a packet is lost
+	// although the round-trip time shows no queue at the bottleneck, as long as
+	// at most one packet in ten is lost. Every other loss is congestion.
+	//
+	// croc-quic patch, see congestion.LossGate.
+	TolerateRandomLoss bool
 }
 
 // ClientInfo contains information about an incoming connection attempt.

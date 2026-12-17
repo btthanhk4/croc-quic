@@ -442,6 +442,18 @@ func TestStrictTailcatFailureDoesNotFallback(t *testing.T) {
 	}
 }
 
+// attemptError returns the error that a background worker reports to attempt.
+func attemptError(t *testing.T, attempt *transferAttemptState) error {
+	t.Helper()
+	select {
+	case err := <-attempt.errc:
+		return err
+	case <-time.After(20 * time.Second):
+		t.Fatal("the attempt reported no error")
+		return nil
+	}
+}
+
 func TestAutoTransportSkipsTailcatForOlderPeer(t *testing.T) {
 	var listenCalls atomic.Int32
 	provider := &fakeTailcatTransport{available: true}
@@ -463,7 +475,13 @@ func TestAutoTransportSkipsTailcatForOlderPeer(t *testing.T) {
 		stop:    newStop(context.Background()),
 		tailcat: tailcatClientState{transport: provider},
 	}
-	if err := client.activateSecureChannel(newTailcatTestAttempt(nil)); !errors.Is(err, ErrRelayConnection) {
+	attempt := newTailcatTestAttempt(nil)
+	if err := client.activateSecureChannel(attempt); err != nil {
+		t.Fatalf("older-peer activation error = %v", err)
+	}
+	// The data streams open while the transfer goes on: their failure ends
+	// the attempt.
+	if err := attemptError(t, attempt); !errors.Is(err, ErrRelayConnection) {
 		t.Fatalf("older-peer relay error = %v", err)
 	}
 	if listenCalls.Load() != 0 {
@@ -493,7 +511,11 @@ func TestAutoTransportSkipsTailcatBelowThreshold(t *testing.T) {
 		tailcat: tailcatClientState{transport: provider, peerCapable: true},
 	}
 	client.tailcat.transferBytes.Store(autoTailcatThresholdBytes - 1)
-	if err := client.activateSecureChannel(newTailcatTestAttempt(nil)); !errors.Is(err, ErrRelayConnection) {
+	attempt := newTailcatTestAttempt(nil)
+	if err := client.activateSecureChannel(attempt); err != nil {
+		t.Fatalf("small-transfer activation error = %v", err)
+	}
+	if err := attemptError(t, attempt); !errors.Is(err, ErrRelayConnection) {
 		t.Fatalf("small-transfer relay error = %v", err)
 	}
 	if listenCalls.Load() != 0 {

@@ -88,6 +88,16 @@ const (
 	InitialConnectionReceiveWindow = 512 << 10
 	MaxConnectionReceiveWindow     = 32 << 20
 
+	// ClientInitialReceiveWindow replaces both initial windows at a client of
+	// a file transfer. The sender's first data arrives while the user still
+	// reads the question whether to accept it, and stays in these windows
+	// until the answer (src/croc/pipeline.go, earlyCredit). Data that does not
+	// fit waits at the relay: it costs a round trip or more after the answer,
+	// and it would use up the window of the sender's connection to the relay,
+	// which the control stream shares. The relay keeps the small windows, so
+	// its memory per client does not grow.
+	ClientInitialReceiveWindow = 9 << 20
+
 	// RelayMaxIncomingStreams bounds concurrent bidirectional streams per
 	// client connection at the relay: 1 control stream and MaxStreams data
 	// streams, with headroom for a reconnect that overlaps old streams.
@@ -105,6 +115,12 @@ const (
 	// CongestionFlowsEnv overrides CongestionFlows, for experiments only
 	// (1 gives the plain Reno of quic-go).
 	CongestionFlowsEnv = "CROC_CONGESTION_FLOWS"
+
+	// LossGateEnv set to 0 makes every lost packet a sign of congestion again,
+	// as in Reno, for experiments only. Otherwise a connection keeps its window
+	// when a packet is lost although the round-trip time shows no queue
+	// (Config.TolerateRandomLoss of the patched quic-go).
+	LossGateEnv = "CROC_LOSS_GATE"
 )
 
 // congestionFlows returns CongestionFlows, or the value of CongestionFlowsEnv
@@ -124,13 +140,14 @@ func ClientConfig() *quic.Config {
 		HandshakeIdleTimeout:           HandshakeIdleTimeout,
 		MaxIdleTimeout:                 MaxIdleTimeout,
 		KeepAlivePeriod:                KeepAlivePeriod,
-		InitialStreamReceiveWindow:     InitialStreamReceiveWindow,
+		InitialStreamReceiveWindow:     ClientInitialReceiveWindow,
 		MaxStreamReceiveWindow:         MaxStreamReceiveWindow,
-		InitialConnectionReceiveWindow: InitialConnectionReceiveWindow,
+		InitialConnectionReceiveWindow: ClientInitialReceiveWindow,
 		MaxConnectionReceiveWindow:     MaxConnectionReceiveWindow,
 		MaxIncomingStreams:             -1,
 		MaxIncomingUniStreams:          -1,
 		CongestionFlows:                congestionFlows(),
+		TolerateRandomLoss:             os.Getenv(LossGateEnv) != "0",
 	}
 }
 
@@ -149,6 +166,7 @@ func RelayConfig() *quic.Config {
 		MaxIncomingUniStreams:          -1,
 		Allow0RTT:                      false,
 		CongestionFlows:                congestionFlows(),
+		TolerateRandomLoss:             os.Getenv(LossGateEnv) != "0",
 	}
 }
 
@@ -178,6 +196,8 @@ func LiveClientConfig() *quic.Config {
 	conf.MaxIncomingUniStreams = LiveClientUniStreams
 	conf.MaxIdleTimeout = LiveMaxIdleTimeout
 	conf.KeepAlivePeriod = LiveKeepAlivePeriod
+	conf.InitialStreamReceiveWindow = InitialStreamReceiveWindow
+	conf.InitialConnectionReceiveWindow = InitialConnectionReceiveWindow
 	conf.CongestionFlows = LiveCongestionFlows
 	return conf
 }

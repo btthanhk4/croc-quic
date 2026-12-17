@@ -42,6 +42,9 @@ type Dialer struct {
 	connPerStream bool
 	connSeq       int
 
+	// closing makes a second Close wait for the first.
+	closing sync.Mutex
+
 	mu      sync.Mutex
 	conns   map[string]*dialEntry
 	streams map[*StreamConn]struct{}
@@ -156,6 +159,13 @@ func (d *Dialer) DialStream(ctx context.Context, address, serverName string) (*S
 		return sc, nil
 	}
 	return nil, fmt.Errorf("open QUIC stream to relay %s: connection closed", address)
+}
+
+// Connect opens the connection to a relay that DialStream will use. A
+// DialStream that comes while it is opening waits for it.
+func (d *Dialer) Connect(ctx context.Context, address, serverName string) error {
+	_, _, err := d.connection(ctx, d.poolKey(address, serverName), address, serverName)
+	return err
 }
 
 func dialKey(address, serverName string) string { return address + "|" + serverName }
@@ -342,8 +352,13 @@ func (d *Dialer) Stats() map[string]quic.ConnectionStats {
 // Close closes every connection of the dialer. With CodeCompleted it first
 // closes all streams gracefully and waits (at most closeDrainTimeout) until
 // the relay has finished them, so the last message of a transfer is delivered
-// before CONNECTION_CLOSE. Any other code aborts immediately.
+// before CONNECTION_CLOSE. Any other code aborts the streams that are still open
+// and waits a few round trips at most (answerTimeout) until the relay has ended
+// them in its turn: nobody repeats a CONNECTION_CLOSE that gets lost, and the
+// peer would then wait for a transfer that is over.
 func (d *Dialer) Close(code Code, reason string) {
+	d.closing.Lock()
+	defer d.closing.Unlock()
 	d.mu.Lock()
 	entries := d.conns
 	d.conns = make(map[string]*dialEntry)
@@ -355,24 +370,29 @@ func (d *Dialer) Close(code Code, reason string) {
 	d.tlsConf = nil
 	d.mu.Unlock()
 
+	limit := closeDrainTimeout
 	if code == CodeCompleted {
-		deadline := time.NewTimer(closeDrainTimeout)
-		defer deadline.Stop()
 		for _, sc := range streams {
 			_ = sc.Close()
 		}
-	wait:
+	} else {
+		limit = 0
 		for _, sc := range streams {
-			select {
-			case <-sc.Done():
-			case <-sc.conn.Context().Done():
-			case <-deadline.C:
-				break wait
+			limit = max(limit, answerTimeout(sc.conn.ConnectionStats()))
+			if !sc.isClosed() {
+				sc.CloseWithError(code)
 			}
 		}
-	} else {
-		for _, sc := range streams {
-			sc.CloseWithError(code)
+	}
+	deadline := time.NewTimer(limit)
+	defer deadline.Stop()
+wait:
+	for _, sc := range streams {
+		select {
+		case <-sc.Done():
+		case <-sc.conn.Context().Done():
+		case <-deadline.C:
+			break wait
 		}
 	}
 	for _, entry := range entries {
@@ -393,4 +413,13 @@ func (d *Dialer) Close(code Code, reason string) {
 	for _, conf := range tlsConfs {
 		closeKeyLog(conf)
 	}
+}
+
+// answerTimeout is how long the relay's answer to an aborted stream may take if
+// the first packet with it gets lost: the probe timeout of RFC 9002 §6.2.1 until
+// it is sent again, as much for the answer, and a round trip.
+func answerTimeout(stats quic.ConnectionStats) time.Duration {
+	const maxAckDelay, limit = 25 * time.Millisecond, time.Second
+	probe := stats.SmoothedRTT + 4*stats.MeanDeviation + maxAckDelay
+	return min(2*probe+stats.SmoothedRTT, limit)
 }

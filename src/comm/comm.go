@@ -145,6 +145,35 @@ func (c *Comm) writeWithLimit(b []byte, maxMessageSize int) (n int, err error) {
 	return
 }
 
+// FrameHeaderSize is the room that SendFrame needs in front of a message.
+const FrameHeaderSize = 8
+
+// SendFrame sends frame[FrameHeaderSize:] as one message, like Send. The
+// caller leaves the first FrameHeaderSize bytes free for the header, so that
+// header and message reach the stream in one write: with two, a QUIC sender
+// that wakes up in between puts the 8-byte header in a packet of its own.
+func (c *Comm) SendFrame(frame []byte) error {
+	if len(frame) < FrameHeaderSize {
+		return errors.New("frame without room for its header")
+	}
+	size := len(frame) - FrameHeaderSize
+	if err := validateMessageSize(size, maxReadMessageSize); err != nil {
+		return err
+	}
+	copy(frame[:4], MAGIC_BYTES)
+	binary.LittleEndian.PutUint32(frame[4:FrameHeaderSize], uint32(size))
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	n, err := c.connection.Write(frame)
+	if err != nil {
+		return fmt.Errorf("connection write failed: %w", err)
+	}
+	if n != len(frame) {
+		return fmt.Errorf("wanted to write %d but wrote %d", len(frame), n)
+	}
+	return nil
+}
+
 func validateMessageSize(size, maxMessageSize int) error {
 	if size > maxMessageSize {
 		return fmt.Errorf("%w: %d > %d", ErrMessageTooLarge, size, maxMessageSize)

@@ -14,3 +14,12 @@ func SetRelayTap(t testing.TB, tap func(io.Writer) io.Writer) {
 	relayTap.Store(&tap)
 	t.Cleanup(func() { relayTap.Store(nil) })
 }
+
+// WithoutDirectAdmission adds to an option what makes a relay behave like one
+// older than direct admission, which knows only the PAKE handshake.
+func WithoutDirectAdmission(option serverOptsFunc) serverOptsFunc {
+	return func(s *server) error {
+		s.noDirectAdmission = true
+		return option(s)
+	}
+}

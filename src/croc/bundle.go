@@ -165,7 +165,25 @@ func (c *Client) startReceiveData(index int, connection *comm.Comm, attempt *tra
 	}
 	attempt.dataWorkers.Add(1)
 	attempt.dataMu.Unlock()
-	go func() { defer attempt.dataWorkers.Done(); c.receiveData(index, connection, attempt) }()
+	go func() {
+		defer attempt.dataWorkers.Done()
+		if attempt.receiving != nil {
+			attempt.receiving.work(connection)
+		} else {
+			c.receiveData(index, connection, attempt)
+		}
+	}()
+}
+
+// startSendData starts the pipeline's worker for a data stream.
+func (c *Client) startSendData(connection *comm.Comm, attempt *transferAttemptState) {
+	attempt.dataMu.Lock()
+	defer attempt.dataMu.Unlock()
+	if attempt.dataClosed {
+		connection.Close()
+		return
+	}
+	attempt.dataWorkers.Go(func() { attempt.sending.work(connection) })
 }
 
 func (c *Client) finishTransferAttempt(attempt *transferAttemptState) error {
@@ -178,10 +196,12 @@ func (c *Client) finishTransferAttempt(attempt *transferAttemptState) error {
 	attempt.dataMu.Lock()
 	attempt.dataClosed = true
 	attempt.dataMu.Unlock()
+	attempt.closePipeline()
 	c.closeAttempt()
 	c.joinSenderUnit()
 	c.fread = nil
 	attempt.dataWorkers.Wait()
+	attempt.releasePipeline()
 	c.bundleState().receive.Store(nil)
 	return errors.Join(c.removeBundleStage(), c.removeBundleSpool())
 }
@@ -839,16 +859,36 @@ func (c *Client) newBundleProgress(indices []int, offsets []int64) func(int64, i
 // A manifest index has no identity across attempts. Retain only accepted
 // destinations whose original logical metadata still matches, then let normal
 // preflight hash the on-disk destination again before skipping it.
+type fileIdentity struct {
+	Path     string
+	Size     int64
+	Hash     []byte
+	Mode     os.FileMode
+	Modified string
+	Temp     bool
+	Symlink  string
+}
+
 func bundleFileIdentity(info FileInfo) string {
-	data, _ := json.Marshal(struct {
-		Path     string
-		Size     int64
-		Hash     []byte
-		Mode     os.FileMode
-		Modified string
-		Temp     bool
-		Symlink  string
-	}{path.Join(info.FolderRemote, info.Name), info.Size, info.Hash, info.Mode, info.ModTime.UTC().Format("2006-01-02T15:04:05.999999999Z"), info.TempFile, info.Symlink})
+	if info.Size <= 0 || info.Symlink != "" {
+		// The contents are part of the identity already, and whether the list
+		// has a hash of them depends on when it was sent.
+		info.Hash = nil
+	}
+	data, _ := json.Marshal(fileIdentity{path.Join(info.FolderRemote, info.Name), info.Size, info.Hash, info.Mode, info.ModTime.UTC().Format("2006-01-02T15:04:05.999999999Z"), info.TempFile, info.Symlink})
+	return string(data)
+}
+
+// identityWithHash completes an identity that was made before the hash of the
+// file was known. The name in it is the sender's, which the receiver may have
+// changed in the file list since.
+func identityWithHash(identity string, hash []byte) string {
+	var fields fileIdentity
+	if err := json.Unmarshal([]byte(identity), &fields); err != nil {
+		return identity
+	}
+	fields.Hash = hash
+	data, _ := json.Marshal(fields)
 	return string(data)
 }
 

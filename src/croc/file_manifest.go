@@ -46,6 +46,7 @@ type fileInfoManifestHeader struct {
 	ReconnectVersion   int            `json:"rv"`
 	NextReconnectRoom  string         `json:"nr,omitempty"`
 	Features           []string       `json:"f,omitempty"`
+	Early              *dataUnit      `json:"eu,omitempty"`
 }
 
 type fileInfoManifestBatch struct {
@@ -77,6 +78,7 @@ func fileInfoManifestHeaderFromSenderInfo(info SenderInfo) fileInfoManifestHeade
 		NextReconnectRoom:  info.NextReconnectRoom,
 		Features:           info.Features,
 		BundleLimits:       info.BundleLimits,
+		Early:              info.Early,
 	}
 }
 
@@ -95,6 +97,7 @@ func (h fileInfoManifestHeader) senderInfo(files, emptyFolders []FileInfo) Sende
 		NextReconnectRoom:      h.NextReconnectRoom,
 		Features:               h.Features,
 		BundleLimits:           h.BundleLimits,
+		Early:                  h.Early,
 	}
 }
 

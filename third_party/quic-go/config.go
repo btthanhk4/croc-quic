@@ -130,5 +130,6 @@ func populateConfig(config *Config) *Config {
 		Allow0RTT:                        config.Allow0RTT,
 		Tracer:                           config.Tracer,
 		CongestionFlows:                  config.CongestionFlows,
+		TolerateRandomLoss:               config.TolerateRandomLoss,
 	}
 }

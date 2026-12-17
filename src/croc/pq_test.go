@@ -66,7 +66,7 @@ func TestPQMetadataGateAndInvalidConfirmation(t *testing.T) {
 
 func TestPQRejectsOutOfOrderAndReleasesCancelledState(t *testing.T) {
 	c := &Client{Options: Options{PAKE: pakekey.ModePQ, IsSender: true}}
-	if err := c.processMessagePQ(message.Message{Version: 3, Num: 3}); err == nil {
+	if err := c.processMessagePQ(message.Message{Version: 3, Num: 3}, nil); err == nil {
 		t.Fatal("accepted early finish")
 	}
 	state, _, err := pakekey.StartPQ([]byte("password"), pakekey.PurposeTransfer, "room", nil)

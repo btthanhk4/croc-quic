@@ -51,6 +51,18 @@ type oobConn struct {
 	messages []ipv4.Message
 	buffers  [batchSize]*PacketBuffer
 
+	// croc-quic patch: gro is set if the kernel coalesces datagrams (UDP_GRO on Linux). Messages are then
+	// received into buffers of groBufferSize that belong to the connection, and every
+	// datagram is copied into a packet buffer of its own, so that the reference counting
+	// of packet buffers stays the same as without GRO.
+	gro bool
+	// coalesced is the rest of the message that is being split by nextSegment.
+	coalesced struct {
+		packet      Packet // everything except for Data and Buffer is valid for all segments
+		data        []byte
+		segmentSize int
+	}
+
 	cap Capabilities
 }
 
@@ -131,20 +143,42 @@ func newConn(c OOBCapablePacketConn, supportsDF bool) (*oobConn, error) {
 			GSO: isGSOEnabled(rawConn),
 			ECN: isECNEnabled(),
 		},
+		gro: enableGRO(rawConn),
 	}
 	for i := range batchSize {
 		oobConn.messages[i].OOB = make([]byte, oobBufferSize)
+		if oobConn.gro {
+			oobConn.messages[i].Buffers[0] = make([]byte, groBufferSize)
+		}
 	}
 	return oobConn, nil
 }
 
 var invalidCmsgOnceV4, invalidCmsgOnceV6 sync.Once
 
+// nextSegment copies the next datagram of a coalesced message into a packet buffer of its own.
+func (c *oobConn) nextSegment() Packet {
+	// All segments have the same size, except for the last one, which can be shorter.
+	segment := c.coalesced.data[:min(c.coalesced.segmentSize, len(c.coalesced.data))]
+	c.coalesced.data = c.coalesced.data[len(segment):]
+
+	buffer := GetPacketBuffer()
+	// Datagrams larger than protocol.MaxPacketBufferSize are truncated and will fail decryption.
+	buffer.Data = append(buffer.Data, segment[:min(len(segment), protocol.MaxPacketBufferSize)]...)
+	p := c.coalesced.packet
+	p.Data = buffer.Data
+	p.Buffer = buffer
+	return p
+}
+
 func (c *oobConn) ReadPacket() (Packet, error) {
+	if len(c.coalesced.data) > 0 {
+		return c.nextSegment(), nil
+	}
 	if len(c.messages) == int(c.readPos) { // all messages read. Read the next batch of messages.
 		c.messages = c.messages[:batchSize]
 		// replace buffers data buffers up to the packet that has been consumed during the last ReadBatch call
-		for i := uint8(0); i < c.readPos; i++ {
+		for i := uint8(0); i < c.readPos && !c.gro; i++ {
 			buffer := GetPacketBuffer()
 			buffer.Data = buffer.Data[:protocol.MaxPacketBufferSize]
 			c.buffers[i] = buffer
@@ -164,6 +198,7 @@ func (c *oobConn) ReadPacket() (Packet, error) {
 	c.readPos++
 
 	data := msg.OOB[:msg.NN]
+	segmentSize := msg.N // without a UDP_GRO control message, the message is a single datagram
 	p := Packet{
 		RemoteAddr: msg.Addr,
 		RcvTime:    monotime.Now(),
@@ -219,7 +254,18 @@ func (c *oobConn) ReadPacket() (Packet, error) {
 				}
 			}
 		}
+		if hdr.Level == unix.IPPROTO_UDP {
+			if size, ok := parseGROSegmentSize(hdr.Type, body); ok {
+				segmentSize = size
+			}
+		}
 		data = remainder
+	}
+	if c.gro && msg.N > 0 {
+		c.coalesced.packet = p
+		c.coalesced.data = p.Data
+		c.coalesced.segmentSize = segmentSize
+		return c.nextSegment(), nil
 	}
 	return p, nil
 }

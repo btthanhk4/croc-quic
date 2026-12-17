@@ -136,7 +136,10 @@ type sentPacketHandler struct {
 	lastMetrics qlog.MetricsUpdated
 	logger      utils.Logger
 
-	congestionFlows *atomic.Int32 // croc-quic patch, see Config.CongestionFlows
+	// croc-quic patch, see congestion_croc.go
+	congestionFlows    *atomic.Int32        // see Config.CongestionFlows
+	tolerateRandomLoss bool                 // see Config.TolerateRandomLoss
+	lossGate           *congestion.LossGate // nil: every loss is congestion
 }
 
 var _ SentPacketHandler = &sentPacketHandler{}
@@ -155,9 +158,8 @@ func NewSentPacketHandler(
 	qlogger qlogwriter.Recorder,
 	logger utils.Logger,
 	congestionFlows *atomic.Int32,
+	tolerateRandomLoss bool,
 ) SentPacketHandler {
-	congestion := congestion.NewRenoSender(rttStats, initialMaxDatagramSize, congestionFlows, qlogger)
-
 	h := &sentPacketHandler{
 		peerCompletedAddressValidation: pers == protocol.PerspectiveServer,
 		peerAddressValidated:           pers == protocol.PerspectiveClient || clientAddressValidated,
@@ -175,8 +177,8 @@ func NewSentPacketHandler(
 		lostPackets:        *newLostPacketTracker(),
 		rttStats:           rttStats,
 		connStats:          connStats,
-		congestion:         congestion,
 		congestionFlows:    congestionFlows,
+		tolerateRandomLoss: tolerateRandomLoss,
 		ignorePacketsBelow: ignorePacketsBelow,
 		perspective:        pers,
 		qlogger:            qlogger,
@@ -186,6 +188,7 @@ func NewSentPacketHandler(
 		h.enableECN = true
 		h.ecnTracker = newECNTracker(logger, qlogger)
 	}
+	h.newController(initialMaxDatagramSize)
 	h.connStats.CongestionWindow.Store(uint64(h.congestion.GetCongestionWindow()))
 	h.qlogRecoveryParametersSet(true)
 	return h
@@ -472,6 +475,9 @@ func (h *sentPacketHandler) receivedAck(ack *wire.AckFrame, encLevel protocol.En
 				}
 				h.largestAckedTime = p.SendTime
 			}
+			if h.lossGate != nil {
+				h.lossGate.OnRTT(h.rttStats.LatestRTT())
+			}
 			h.congestion.MaybeExitSlowStart()
 		}
 	}
@@ -523,6 +529,9 @@ func (h *sentPacketHandler) receivedAck(ack *wire.AckFrame, encLevel protocol.En
 	var acked1RTTPacket bool
 	for _, p := range ackedPackets {
 		if p.includedInBytesInFlight {
+			if h.lossGate != nil {
+				h.lossGate.OnPacketAcked(p.PacketNumber, pnSpace.largestSent)
+			}
 			h.congestion.OnPacketAcked(p.PacketNumber, priorInFlight)
 		}
 		if p.EncryptionLevel == protocol.Encryption1RTT {
@@ -987,7 +996,7 @@ func (h *sentPacketHandler) detectLostPackets(now monotime.Time, encLevel protoc
 				if !p.IsPathMTUProbePacket {
 					h.connStats.PacketsLost.Add(1)
 					h.connStats.BytesLost.Add(int64(p.Length))
-					h.congestion.OnCongestionEvent(pn)
+					h.onPacketLost(pn)
 				}
 			}
 			// ECN validation fails if all ECN-marked packets are lost, including ACK-only packets.
@@ -1277,7 +1286,7 @@ func (h *sentPacketHandler) MigratedPath(now monotime.Time, initialMaxDatagramSi
 	for pn := range h.hist.PathProbes() {
 		h.hist.RemovePathProbe(pn)
 	}
-	h.congestion = congestion.NewRenoSender(h.rttStats, initialMaxDatagramSize, h.congestionFlows, h.qlogger)
+	h.newController(initialMaxDatagramSize)
 	h.connStats.CongestionWindow.Store(uint64(h.congestion.GetCongestionWindow()))
 	if h.ecnTracker != nil {
 		h.ecnTracker.MigratedPath(oldPathDrainTime)

@@ -43,6 +43,13 @@ const ac7RelayPassword = "pass123"
 // of 127.0.0.1 until the test ends and returns its address.
 func ac7Relay(t *testing.T, level string) string {
 	t.Helper()
+	return ac7RelayLike(t, level, false)
+}
+
+// ac7RelayLike is ac7Relay, or with old a relay that knows only the PAKE
+// handshake (tcp.WithoutDirectAdmission).
+func ac7RelayLike(t *testing.T, level string, old bool) string {
+	t.Helper()
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
@@ -57,8 +64,12 @@ func ac7Relay(t *testing.T, level string) string {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		admission := tcp.WithBanner("quic")
+		if old {
+			admission = tcp.WithoutDirectAdmission(admission)
+		}
 		_ = tcp.RunWithOptionsAsync("127.0.0.1", port, ac7RelayPassword,
-			tcp.WithBanner("quic"), tcp.WithLogLevel(level), tcp.WithFastAdmission(capabilities), tcp.WithCtx(ctx))
+			admission, tcp.WithLogLevel(level), tcp.WithFastAdmission(capabilities), tcp.WithCtx(ctx))
 	}()
 	t.Cleanup(func() {
 		cancel()

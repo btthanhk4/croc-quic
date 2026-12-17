@@ -334,6 +334,7 @@ var newConnection = func(
 		s.qlogger,
 		s.logger,
 		&s.congestionFlows,
+		s.config.TolerateRandomLoss,
 	)
 	s.maxPayloadSizeEstimate.Store(uint32(estimateMaxPayloadSize(s.config.initialPacketSize())))
 	statelessResetToken := statelessResetter.GetStatelessResetToken(srcConnID)
@@ -473,6 +474,7 @@ var newClientConnection = func(
 		s.qlogger,
 		s.logger,
 		&s.congestionFlows,
+		s.config.TolerateRandomLoss,
 	)
 	s.maxPayloadSizeEstimate.Store(uint32(estimateMaxPayloadSize(s.config.initialPacketSize())))
 	params := &wire.TransportParameters{
@@ -1024,7 +1026,9 @@ func (c *Conn) handleHandshakeConfirmed(now monotime.Time) error {
 	return nil
 }
 
-const maxPacketsToProcess = 32
+// croc-quic patch: was 32. Only matters when packets queue up; larger batches
+// save run loop iterations and ACKs.
+const maxPacketsToProcess = 128
 
 func (c *Conn) handlePackets() (wasProcessed bool, _ error) {
 	// Process packets from the receivedPackets queue.

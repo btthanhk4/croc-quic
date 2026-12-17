@@ -789,6 +789,26 @@ func TestCodeFromError(t *testing.T) {
 	}
 }
 
+// TestInitialReceiveWindows: only a client of a file transfer opens large
+// windows at once. At the relay they would multiply with the clients.
+func TestInitialReceiveWindows(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		conf *quic.Config
+		want uint64
+	}{
+		{"client", ClientConfig(), ClientInitialReceiveWindow},
+		{"live client", LiveClientConfig(), InitialConnectionReceiveWindow},
+		{"relay", RelayConfig(), InitialConnectionReceiveWindow},
+		{"live relay", LiveRelayConfig(), InitialConnectionReceiveWindow},
+	} {
+		if tc.conf.InitialStreamReceiveWindow != tc.want || tc.conf.InitialConnectionReceiveWindow != tc.want {
+			t.Errorf("%s: initial windows %d and %d, want %d", tc.name,
+				tc.conf.InitialStreamReceiveWindow, tc.conf.InitialConnectionReceiveWindow, tc.want)
+		}
+	}
+}
+
 func TestCongestionFlows(t *testing.T) {
 	t.Setenv(CongestionFlowsEnv, "")
 	if c := ClientConfig().CongestionFlows; c != CongestionFlows {

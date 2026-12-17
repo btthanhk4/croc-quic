@@ -88,6 +88,41 @@ func isGSOEnabled(conn syscall.RawConn) bool {
 	return serr == nil
 }
 
+// croc-quic patch: UDP_GRO.
+
+// groBufferSize is the size of the receive buffers used with UDP_GRO.
+// The kernel coalesces datagrams up to the maximum size of an IP packet,
+// no matter how large the buffer is, and cuts off what doesn't fit.
+const groBufferSize = 1<<16 - 1
+
+// enableGRO asks the kernel to deliver consecutive datagrams of one flow as a single message.
+// ECN bits and packet info are the same for all datagrams of a message.
+func enableGRO(conn syscall.RawConn) bool {
+	if kernelVersionMajor < 5 {
+		return false
+	}
+	disabled, err := strconv.ParseBool(os.Getenv("QUIC_GO_DISABLE_GRO"))
+	if err == nil && disabled {
+		return false
+	}
+	var serr error
+	if err := conn.Control(func(fd uintptr) {
+		serr = unix.SetsockoptInt(int(fd), unix.IPPROTO_UDP, unix.UDP_GRO, 1)
+	}); err != nil {
+		return false
+	}
+	return serr == nil
+}
+
+// parseGROSegmentSize parses the control message that carries the size of the datagrams of a coalesced message.
+func parseGROSegmentSize(msgType int32, body []byte) (int, bool) {
+	if msgType != unix.UDP_GRO || len(body) != 4 {
+		return 0, false
+	}
+	size := int(binary.NativeEndian.Uint32(body))
+	return size, size > 0
+}
+
 func appendUDPSegmentSizeMsg(b []byte, size uint16) []byte {
 	startLen := len(b)
 	const dataLen = 2 // payload is a uint16

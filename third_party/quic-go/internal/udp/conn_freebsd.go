@@ -43,6 +43,12 @@ func marshalIPv4PktInfo(ip [4]byte, _ uint32) []byte {
 
 func isGSOEnabled(syscall.RawConn) bool { return false }
 
+const groBufferSize = 0
+
+func enableGRO(syscall.RawConn) bool { return false }
+
+func parseGROSegmentSize(int32, []byte) (int, bool) { return 0, false }
+
 func isECNEnabled() bool { return !isECNDisabledUsingEnv() }
 
 const desiredBufferSize = 7 << 20 // 7 MiB

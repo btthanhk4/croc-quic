@@ -13,6 +13,7 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/minio/highwayhash"
+	"github.com/schollz/croc/v11/src/termui"
 	"github.com/schollz/progressbar/v3"
 	"github.com/twmb/murmur3"
 )
@@ -107,6 +108,28 @@ func HashFileCtx(ctx context.Context, fname string, algorithm string, showProgre
 	return HashOpenFileCtx(ctx, f, algorithm, showProgress...)
 }
 
+type hiddenProgressKey struct{}
+
+// WithHiddenProgress makes the progress bars of functions that take the context
+// draw nothing as long as hidden returns true.
+func WithHiddenProgress(ctx context.Context, hidden func() bool) context.Context {
+	return context.WithValue(ctx, hiddenProgressKey{}, hidden)
+}
+
+// hideableOutput is the output of a progress bar that may have to give way to
+// something else.
+type hideableOutput struct {
+	io.Writer
+	hidden func() bool
+}
+
+func (o hideableOutput) Write(p []byte) (int, error) {
+	if o.hidden() {
+		return len(p), nil
+	}
+	return o.Writer.Write(p)
+}
+
 // HashOpenFileCtx is HashFileCtx for a file the caller already opened. It
 // reads from offset 0 without moving f's offset and leaves f open.
 func HashOpenFileCtx(ctx context.Context, f *os.File, algorithm string, showProgress ...bool) ([]byte, error) {
@@ -132,10 +155,14 @@ func HashOpenFileCtx(ctx context.Context, f *os.File, algorithm string, showProg
 	// Create progress bar based on algorithm
 	var bar *progressbar.ProgressBar
 	if shouldShowHashProgress(doShowProgress, fi.Size()) {
+		output, colorEnabled := termui.Output(os.Stderr)
+		if hidden, ok := ctx.Value(hiddenProgressKey{}).(func() bool); ok {
+			output = hideableOutput{output, hidden}
+		}
 		if algorithm == "imohash" || algorithm == "imohash-v2" {
-			bar = newFileProgress("Sampling", fname, -1)
+			bar = newFileProgressOn(output, colorEnabled, "Sampling", fname, -1)
 		} else {
-			bar = newFileProgress("Hashing", fname, fi.Size())
+			bar = newFileProgressOn(output, colorEnabled, "Hashing", fname, fi.Size())
 		}
 		defer clearUnfinishedProgress(bar)
 	}
@@ -293,14 +320,14 @@ func XXHashReader(sr *io.SectionReader, bar *progressbar.ProgressBar) ([]byte, e
 	}
 
 	h := xxhash.New()
+	var w io.Writer = h
 	if bar != nil {
-		if _, err := io.Copy(io.MultiWriter(h, bar), sr); err != nil {
-			return nil, err
-		}
-	} else {
-		if _, err := io.Copy(h, sr); err != nil {
-			return nil, err
-		}
+		w = io.MultiWriter(h, bar)
+	}
+	// xxhash is so fast that reading in io.Copy's 32 KiB pieces takes longer.
+	buffer := make([]byte, min(1<<20, max(1, sr.Size())))
+	if _, err := io.CopyBuffer(w, sr, buffer); err != nil {
+		return nil, err
 	}
 	return h.Sum(nil), nil
 }

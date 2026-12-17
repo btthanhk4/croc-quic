@@ -197,6 +197,32 @@ func mustJoin(t testing.TB, relay *testRelay, code string, layer uint8) *watcher
 	return w
 }
 
+// awaitStreaming waits until the relay has processed the ready_media of n
+// viewers: Join returns as soon as the message is sent, and chat only reaches
+// viewers the relay has admitted.
+func awaitStreaming(t testing.TB, relay *testRelay, n int) {
+	t.Helper()
+	count := func() (streaming int) {
+		relay.hub.mu.Lock()
+		defer relay.hub.mu.Unlock()
+		for _, r := range relay.hub.rooms {
+			r.mu.Lock()
+			for _, v := range r.viewers {
+				if v.streaming {
+					streaming++
+				}
+			}
+			r.mu.Unlock()
+		}
+		return streaming
+	}
+	for deadline := time.Now().Add(5 * time.Second); count() < n; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d viewers admitted", count(), n)
+		}
+	}
+}
+
 // received returns the frames of track in arrival order and checks that the
 // sequence numbers only grow.
 func (w *watcher) received(t testing.TB, track uint8) int {
@@ -385,6 +411,7 @@ func TestLiveChat(t *testing.T) {
 	s := startStreamer(t, relay)
 	a := mustJoin(t, relay, s.host.Code(), 0)
 	b := mustJoin(t, relay, s.host.Code(), 0)
+	awaitStreaming(t, relay, 2)
 	if err := a.Chat(ChatMessage{Kind: ChatText, Text: "chào cả nhà"}); err != nil {
 		t.Fatal(err)
 	}

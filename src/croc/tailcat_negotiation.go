@@ -219,6 +219,9 @@ func (c *Client) pakeFeatures() []string {
 	if c.Options.IsSender {
 		features = append(features, dataStreamsFeature(c.dataStreamCount()), chunkSizeFeature(c.chunkSize()))
 	}
+	if c.offersPipeline() {
+		features = append(features, pipelineFeature)
+	}
 	if !c.localTailcatSupported() {
 		return features
 	}
@@ -468,7 +471,7 @@ func (c *Client) activateTailcatSender(attempt *transferAttemptState) error {
 		}
 	}()
 
-	status, statusErr := c.receiveTailcatStatus(decisionDeadline)
+	status, statusErr := c.receiveTailcatStatus(attempt, decisionDeadline)
 	if statusErr != nil {
 		_ = listener.Close()
 		cancel()
@@ -529,8 +532,14 @@ func (c *Client) activateTailcatSender(attempt *transferAttemptState) error {
 	}
 }
 
-func (c *Client) receiveTailcatStatus(deadline time.Time) (string, error) {
-	payload, err := c.connection(0).ReceiveWithDeadline(deadline)
+func (c *Client) receiveTailcatStatus(attempt *transferAttemptState, deadline time.Time) (string, error) {
+	// The control loop may be waiting for a frame already, when the local
+	// SAS approval rather than a peer message activated the transport.
+	receive := c.connection(0).ReceiveWithDeadline
+	if attempt != nil && attempt.reader != nil {
+		receive = attempt.reader.receive
+	}
+	payload, err := receive(deadline)
 	if err != nil {
 		return "", err
 	}

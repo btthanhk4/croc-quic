@@ -684,6 +684,8 @@ func send(c *cli.Context) (err error) {
 	if len(fnames) == 0 {
 		return errors.New("must specify file: croc send [filename(s) or folder]")
 	}
+	// Listing the files can take longer than the handshake with the relay.
+	defer croc.ConnectAhead(c.Context, &crocOptions)()
 
 	classicInsecureMode := utils.Exists(getClassicConfigFile(true))
 	envSecret := os.Getenv("CROC_SECRET")
@@ -1028,6 +1030,10 @@ func receive(c *cli.Context) (err error) {
 			return nil
 		}
 	}
+	if receiveLink == nil && requireRelay(crocOptions) == nil {
+		// Typing the code takes longer than the handshake with the relay.
+		defer croc.ConnectAhead(c.Context, &crocOptions)()
+	}
 	if crocOptions.SharedSecret == "" {
 		crocOptions.SharedSecret, err = utils.GetInputContext(c.Context, "Enter receive code: ")
 		if err != nil {
@@ -1040,6 +1046,7 @@ func receive(c *cli.Context) (err error) {
 	if err = requireRelay(crocOptions); err != nil {
 		return err
 	}
+	defer croc.ConnectAhead(c.Context, &crocOptions)() // to the relay of the link, if it is another
 	if c.String("out") != "" {
 		if err = os.Chdir(c.String("out")); err != nil {
 			return err
