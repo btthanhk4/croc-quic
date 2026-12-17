@@ -1,0 +1,12 @@
++------------------------------------------------------------------+
+|                          help is needed                          |
+| I personally cover $320/month in server costs to keep croc free. |
+| Your contribution is needed to sustain this service.             |
+| Every $1 helps sustain croc: https://github.com/sponsors/schollz |
+|                         BTC: 3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y  |
++------------------------------------------------------------------+
+[info]	2026/12/17 10:50:56 starting croc relay version 11.7.2
+No --tls-cert given: generated a self-signed certificate for this run; its fingerprint changes every time the relay starts.
+croc-quic relay listening on udp port 19009
+certificate SHA-256: 5ee45c8d008f02e8d43dd008006a9ebb0e9a7ead6e2f61f2616f0a937b9fbcfd
+[info]	2026/12/17 10:50:56 starting QUIC relay on udp 127.0.0.1:19009 (ALPN croc-quic/1, certificate SHA-256 5E:E4:5C:8D:00:8F:02:E8:D4:3D:D0:08:00:6A:9E:BB:0E:9A:7E:AD:6E:2F:61:F2:61:6F:0A:93:7B:9F:BC:FD)

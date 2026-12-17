@@ -19,7 +19,7 @@ Demo khoảng 8 phút, đặt sau slide "6. Demo". Thầy sẽ thấy sáu đi�
 - [ ] Security Group của máy EC2 mở inbound UDP 9009.
 - [ ] Cài Wireshark (kèm Npcap) trên laptop. Máy hiện chưa có.
 - [ ] Thư mục demo trên laptop có:
-  - `croc-quic.exe` (bản Windows có lệnh `croc live`, build từ commit `ec773ab0`, cùng mã với relay đang chạy; SHA-256 bắt đầu bằng `14e8547a87734af1`);
+  - `croc-quic.exe` (bản Windows có lệnh `croc live`, bản tối ưu tốc độ ngày 17/12, commit `2a783737`; SHA-256 bắt đầu bằng `c00f855414f37a12`). Relay ở Sydney còn chạy bản trước; client mới vẫn dùng được với nó;
   - `demo-env.ps1`;
   - `demo-20MiB.bin` (tệp ngẫu nhiên).
 - [ ] Tạo tệp lớn cho phần ngắt và chạy lại, dữ liệu ngẫu nhiên (không nén được), trong PowerShell:
@@ -88,7 +88,7 @@ $env:CROC_SECRET = "8412-ngoc-lan-xanh"
 .\croc-quic.exe --out .\nhan
 ```
 
-Bấm `y` để nhận. Lần chạy thử ngày 15/12, tệp 20 MiB đi hết khoảng 4–5 giây.
+Bấm `y` để nhận. Lần chạy thử ngày 15/12, tệp 20 MiB đi hết khoảng 4–5 giây; ngày 17/12 hết 10–21 giây. Thời gian phụ thuộc mạng lúc đó.
 
 > "Hai máy xác thực nhau bằng mã này qua PAKE, giống croc gốc. Toàn bộ đi qua một kết nối QUIC mỗi bên, tới relay ở Sydney."
 
@@ -131,10 +131,10 @@ $env:CROC_SECRET = "5093-demo-tiep-tuc"; .\croc-quic.exe --out .\nhan
 
 1. Khi thanh tiến trình chạy khoảng 30–50%, bấm **Ctrl-C ở A**. B dừng theo; nếu B chưa dừng, Ctrl-C ở B.
 2. Cho thầy xem tệp dở ở B: `(Get-Item .\nhan\demo-300MiB.bin).Length`.
-3. Chạy lại **đúng hai lệnh trên**. Bên nhận báo các chunk đã có, bên gửi chỉ gửi phần còn thiếu, nên thanh tiến trình không bắt đầu từ 0.
+3. Chạy lại **đúng hai lệnh trên**. B hỏi `Resume 'demo-300MiB.bin' (…%)? (y/N)`: **bấm `y` rồi Enter**. Bấm Enter không thôi thì croc bỏ qua tệp. Bên nhận báo các chunk đã có, bên gửi chỉ gửi phần còn thiếu, nên thanh tiến trình không bắt đầu từ 0.
 4. Kiểm hash như bước 4.
 
-Lần chạy thử ngày 15/12: tiến trình gửi bị diệt ở 34% (180/524 MB); chạy lại thì nhận đủ và SHA-256 khớp. Trong lab, AC-6 đo kỹ hơn: lần chạy lại chỉ chuyển phần thiếu (`benchmark/results/acceptance/AC-6-lab/`).
+Lần chạy thử ngày 15/12: tiến trình gửi bị diệt ở 34% (180/524 MB); chạy lại thì nhận đủ và SHA-256 khớp. Ngày 17/12, bản tối ưu: ngắt tệp 60 MiB ở 31%, chạy lại nội dung khớp. Trong lab, AC-6 đo kỹ hơn: lần chạy lại chỉ chuyển phần thiếu (`benchmark/results/acceptance/AC-6-lab/`).
 
 > "Ngắt giữa chừng không làm mất phần đã nhận. Chạy lại cùng mã thì croc-quic so từng chunk và chỉ gửi phần thiếu."
 
@@ -180,7 +180,7 @@ Lần chạy thử ngày 15/12 thoát sau 5,6 giây.
 5. Nếu còn thời gian, đổi nguồn ở Studio (Webcam ↔ Cam ảo): Player không bị ngắt.
 6. Bấm **⏹ Kết thúc live** ở Studio: Player báo phiên đã kết thúc trong khoảng 1 giây.
 
-Lượt chạy ngày 17/12 qua relay ở Sydney, dùng Edge không giao diện và cam ảo: 30 khung/s, hình hiện sau 171 ms kể từ lúc Studio đọc khung, không khung nào bị bỏ (`benchmark/results/livestream/ui-inet-20261217T011542Z/`).
+Lượt chạy ngày 17/12 qua relay ở Sydney, dùng Edge không giao diện và cam ảo: 30 khung/s, hình hiện sau 171 ms kể từ lúc Studio đọc khung, không khung nào bị bỏ (`benchmark/results/livestream/ui-inet-20261217T011542Z/`). Với bản tối ưu, từ lúc trang Player mở tới khi thấy hình mất khoảng 1,1 giây, bản trước mất khoảng 3,4 giây (`ui-inet-opt-20261217/`).
 
 > "Cùng relay đó, cùng cổng UDP 9009, giờ làm SFU: streamer gửi lên một lần, relay chép bản mã tới từng người xem. Relay không có khóa, nên không xem được hình. Mã mời gồm 6 từ: hai từ để relay tìm phòng, bốn từ là mật khẩu PAKE để người xem nhận khóa từ streamer. Phần hex cuối ghim khóa công khai của streamer, nên relay không giả được streamer."
 
@@ -217,10 +217,13 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
 
 ## 5. Câu hỏi thầy có thể hỏi
 
-- **Vì sao thiết lập phiên nhanh hơn?** TCP: mỗi kết nối dữ liệu bắt tay TCP rồi bắt tay lại với relay. QUIC gộp xác thực relay vào TLS 1.3 của một lần bắt tay, và stream dữ liệu vào room ngay. Đo được: bớt đúng 2 RTT ở RTT 20–200 ms (report §5.1).
-- **Vì sao mất gói thì chậm hơn?** Bốn stream chung một cửa sổ tắc nghẽn. Mỗi lần mất gói, cả bốn cùng giảm tốc. croc TCP có 4 kết nối với 4 cwnd riêng. Tách thành 4 kết nối QUIC thì croc-quic lại nhanh hơn croc TCP 43% (E5). TCP còn dùng CUBIC, quic-go chỉ có Reno.
+- **Vì sao thiết lập phiên nhanh hơn?** TCP: mỗi kết nối dữ liệu bắt tay TCP rồi bắt tay lại với relay. QUIC gộp xác thực relay vào TLS 1.3 của một lần bắt tay, và stream dữ liệu vào room ngay. Đo được: bản đầu bớt đúng 2 RTT ở RTT 20–200 ms (report §5.1). Bản sau tối ưu gửi mật khẩu relay và tên room ngay trong khung đầu tiên, bớt thêm một vòng client–relay: ở RTT 100 ms còn 315 ms, croc TCP là 576 ms (OPT2).
+- **Mất gói thì sao?** Bản đầu chậm hơn croc TCP 29–105% khi mất gói từ 1%, vì bốn stream chung một cửa sổ tắc nghẽn, còn croc TCP có 4 kết nối với 4 cwnd riêng (E3, E5). Bản sau tối ưu cho một kết nối giả lập 4 luồng Reno: mất gói thì cửa sổ nhân 0,925 thay vì 0,7, mỗi RTT tăng 4 gói thay vì 1. Đo lại (OPT1): ở mất gói 1%, goodput từ 36 lên 89 Mbit/s, croc TCP đạt 58; từ 0,5% tới 5% nhanh hơn croc TCP 24–68%.
+- **Giả lập 4 luồng có lấn át người khác không?** Có lấn hơn croc TCP, và nhóm đã đo (OPT3). Khi tranh một đường 100 Mbit/s với 4 luồng TCP khác, croc-quic chiếm 61% nếu hàng đợi ngắn và 43% nếu hàng đợi dài; croc TCP chiếm 35% và 24%. Mức chia đều theo luồng là 50%.
+- **Vì sao phải vá quic-go?** quic-go v0.66.0 chỉ có Reno và không cho chỉnh tham số tắc nghẽn. Nhóm chép thư viện vào `third_party/quic-go` và thêm một trường cấu hình `CongestionFlows`, sửa năm tệp. Cách tính giống Chromium.
+- **Bỏ PAKE với relay có yếu đi không?** Không. PAKE đó của croc v11 dùng khóa cố định ghi sẵn trong mã. Ở croc-quic, TLS 1.3 đã kiểm chứng chỉ của relay trước khi gửi mật khẩu. PAKE giữa hai người dùng, là phần bảo vệ tệp, giữ nguyên.
 - **Relay có đọc được tệp không?** Không. TLS của QUIC chỉ kéo tới relay; bên trong, croc mã hóa đầu-cuối bằng khóa từ PAKE giữa hai peer. Relay chỉ chép ciphertext.
-- **Vì sao tắt 0-RTT?** Dữ liệu 0-RTT có thể bị phát lại (replay), mà lợi chỉ là 1 RTT cho client đã từng kết nối. Bản đo đã bớt 2 RTT mà không cần 0-RTT.
+- **Vì sao tắt 0-RTT?** Dữ liệu 0-RTT có thể bị phát lại (replay), mà lợi chỉ là 1 RTT cho client đã từng kết nối. Bản đầu đã bớt 2 RTT mà không cần 0-RTT.
 - **Vì sao relay tốn CPU?** Relay kết thúc hai kết nối QUIC, nên phải giải mã từng gói rồi mã hóa lại; relay TCP chỉ chép byte. Relay chiếm 43% CPU của croc-quic. quic-go còn nhận từng gói một (không có GRO), nên syscall chiếm 33% CPU của receiver.
 - **Số liệu có đáng tin không?** Mỗi ô có ít nhất 10 lượt đo, thứ tự xáo ngẫu nhiên. Có CI95 bootstrap. Chỉ gọi là khác biệt khi CI không chứa 0 và chênh ít nhất 5%. Dữ liệu thô nằm trong repo; bảng và biểu đồ sinh lại bằng hai lệnh. Các batch đo trên laptop bị loại vì đồng hồ WSL2 chạy nhanh 1,5–1,9%.
 - **Có dùng được với croc gốc không?** Không. Đây là lựa chọn có chủ đích (F-10): croc-quic không nói TCP.
@@ -228,4 +231,5 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
 - **Relay có xem được livestream không?** Không. Mỗi khung được ký Ed25519 và mã hóa AES-GCM bằng khóa chỉ streamer và người xem có, nhận qua PAKE. Relay chỉ đọc phần header rõ (track, keyframe, số thứ tự) để định tuyến. Test cho relay độc hại tìm nội dung rõ trong mọi gói: không thấy; relay sửa gói: viewer từ chối hết.
 - **Vì sao mỗi khung video là một stream?** Một khung mất gói không chặn các khung sau (tránh nghẽn đầu hàng giữa các khung). Tiếng đi bằng DATAGRAM: gói tiếng trễ thì bỏ, không gửi lại.
 - **Một relay chịu bao nhiêu người xem?** Trên máy 2 vCPU đã đo 200 viewer 720p (432 Mbit/s) với 65–71% một luồng CPU. 1.000 viewer mới là ngoại suy, khi đó băng thông ra thường hết trước CPU.
+- **Streamer mất mạng thì sao?** Streamer bỏ kết nối sau 3 giây không nghe gì từ relay và nối lại phòng cũ; người xem không bị ngắt. Đo ở lab: đứt 5 giây hoặc 12 giây, hình trở lại không quá 1,3 giây sau khi có mạng (LS-AC5). Trước tối ưu, đứt 5 giây phải chờ tới 5,3 giây.
 - **Người mạng yếu thì sao?** Streamer phát hai tầng 720p và 360p; relay tự hạ người đang rớt khung xuống 360p và thử nâng lại với thời gian chờ tăng gấp đôi. Đo với 600 kbit/s: xem 24 khung/s ở 360p, ba người mạng khỏe vẫn 30 khung/s.

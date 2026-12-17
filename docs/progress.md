@@ -316,6 +316,15 @@ Các bản tóm tắt dựng lại được bằng `benchmark/analysis/stall_rep
 - `docs/report.md`: đầy đủ, gồm kết quả theo giả thuyết (§5) và tối ưu có căn cứ (§7).
 - Bản trình bày: báo cáo PDF và slide (giữ ngoài repo vì có thông tin cá nhân của sinh viên), kịch bản demo `docs/demo.md`.
 
+## Tối ưu tốc độ đợt hai (17/12/2026)
+
+Nhánh `opt/speed-1712`. Nội dung, cách đo và kết quả: `docs/speed-1712.md`.
+
+- **Đã làm:** giả lập 4 luồng Reno khi truyền tệp (vá quic-go trong `third_party/quic-go`), vào relay trực tiếp trong TLS, vào phòng song song với làm nóng bộ giải mã, keyframe làm nóng nhúng sẵn, streamer tự nối lại.
+- **Đã đo:** OPT1 (252 lượt), OPT2 (108), OPT3 (48), không lượt nào hỏng; LS-AC2, LS-AC5, trình duyệt một máy và qua Sydney. Lần chạy LS-AC5 và LS-AC2 đầu tiên không có dữ liệu vì `coexist.py` đã gỡ lab; hai script giờ kiểm lab trước, và đã chạy lại.
+- **Đã bỏ:** bộ đệm tiếng co giãn theo jitter; giả lập 4 luồng cho kết nối tới viewer.
+- **Còn mở:** relay công khai ở Sydney vẫn chạy bản trước đợt này.
+
 ## Việc còn mở khác
 
 - **Hạ tầng upstream chưa chuyển sang croc-quic:** `packaging/`, `scripts/`, `.air.toml`, `.travis.yml`, `disco.json`. Chúng vẫn mô tả bản croc gốc và không được dùng trong dự án này. `.github/` đã bị gỡ khi đưa repo lên GitHub: các workflow của nó test những package đã bị gỡ (`web/`, store, bundle) và chạy theo lịch các phép kiểm relay công cộng của croc.

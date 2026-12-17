@@ -4,6 +4,8 @@
 
 ## 1. Tóm tắt
 
+> Báo cáo này đo bản croc-quic đầu tiên (14/12/2026). Đợt tối ưu tốc độ ngày 17/12 có số đo riêng ở [`speed-1712.md`](speed-1712.md): mất gói 0,5–5 % giờ nhanh hơn croc TCP 24–68 %, thiết lập phiên nhanh hơn 44–45 %. Các mục dưới giữ nguyên số của bản đầu.
+
 croc-quic thay mọi kết nối TCP của croc v11.7.2 bằng QUIC v1 (quic-go v0.66.0). Mỗi client mở đúng một kết nối QUIC tới relay cho cả phiên, chở một stream điều khiển và N stream dữ liệu. Relay chỉ cần một cổng UDP thay vì 5 cổng TCP. PAKE, mã hóa đầu-cuối và kiểm hash của croc giữ nguyên.
 
 Cả 10 tiêu chí nghiệm thu đạt. Chiến dịch đo chạy 1.198 lượt, trong đó 995 lượt đo, trên một máy EC2, với hai hệ thống trong cùng một lab mạng giả lập. Kết quả chính:
@@ -291,7 +293,7 @@ Mỗi quyết định dưới đây dựa trên số đo trước và sau trong 
 - Khi không mất gói, N từ 1 tới 32 cho cùng goodput, và N = 4 tốn ít CPU hơn N = 1 (37,4 so với 43,0 CPU-giây/GiB).
 - Khi mất gói 1%, chế độ N kết nối có sẵn (`--experiment-conn-per-stream`) nhanh gấp 2,7 lần chế độ mặc định.
 - Chế độ này không làm mặc định vì hai lý do. Nó tốn thêm CPU: 52,3 so với 37,4 CPU-giây/GiB khi không mất gói. Nó cũng bỏ nguyên tắc một kết nối mỗi client (H6).
-- Đây là tối ưu nên làm tiếp: tự chuyển sang nhiều kết nối khi phát hiện mất gói (mục 9).
+- Đợt 17/12 giải quyết điểm này theo cách khác: vẫn một kết nối, nhưng bộ điều khiển tắc nghẽn giả lập 4 luồng Reno (`speed-1712.md`).
 
 **4. Cửa sổ flow control (`quic-params.md` §2).** Cửa sổ đủ cho đường trễ cao: ở RTT 300 ms, croc-quic đạt 88,3 Mbit/s, trong khi iperf3 TCP trên cùng đường chỉ đạt 66,7 Mbit/s (`batch.json` của E2, `verification`).
 
@@ -326,7 +328,7 @@ Mỗi quyết định dưới đây dựa trên số đo trước và sau trong 
 
 - **Thanh tiến trình:** bỏ fsync sau mỗi lần vẽ khi stderr là tệp (thư viện `schollz/progressbar` v3.19.1). Lỗi này làm cả hai bản croc đứng hình khi chạy dưới systemd hoặc trong CI.
 - **Stateless reset:** bật `StatelessResetKey` với khóa giữ nguyên qua các lần relay khởi động lại, để client biết relay đã chết ngay thay vì chờ idle timeout 30 s (`docs/rfc-compliance.md`, dòng 20).
-- **Tự chuyển sang nhiều kết nối khi mất gói:** E5 cho thấy N kết nối QUIC nhanh gấp 2,7 lần ở mất gói 1%. Có thể bắt đầu với một kết nối, rồi mở thêm kết nối khi tỷ lệ mất gói vượt ngưỡng.
+- **Mất gói:** đã làm ngày 17/12 bằng cách giả lập 4 luồng Reno trong một kết nối (`speed-1712.md`). Việc còn lại là một bộ điều khiển tắc nghẽn khác Reno (CUBIC, BBR) và đo việc chia băng thông trên mạng thật.
 - **Giảm CPU của relay:** relay chiếm 43% CPU của croc-quic. Hướng làm gồm UDP GRO khi nhận (quic-go chưa hỗ trợ) và gom gói khi chép giữa hai kết nối.
 - **Xen kẽ chunk giữa các tệp (D6):** E8 cho thấy hai hệ thống không phân biệt được ở bộ nhiều tệp nhỏ, nên lợi ích cần đo lại.
 - **ACK thưa hơn:** dùng ACK_FREQUENCY khi quic-go hỗ trợ, để giảm chi phí CPU ở phía nhận.

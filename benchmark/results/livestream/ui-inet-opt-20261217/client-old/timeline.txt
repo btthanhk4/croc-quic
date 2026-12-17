@@ -1,0 +1,6 @@
+start 2026-12-17T04:11:51Z
+remote relay
+live 3s
+viewer1 page 4s
+viewer2 page 35s
+stop 100s

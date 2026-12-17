@@ -1,0 +1,46 @@
+{"event":"joined","join_ms":51,"t":"2026-12-17T04:15:52.489Z","viewer":2}
+{"event":"second","fps":31,"high":31,"jitter_ms":40,"lat_p50_ms":12.282,"lat_p95_ms":14.222,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:15:53.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.269,"lat_p95_ms":12.809,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:15:54.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.141,"lat_p95_ms":12.568,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:15:55.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.897,"lat_p95_ms":12.461,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:15:56.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.907,"lat_p95_ms":12.567,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:15:57.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.985,"lat_p95_ms":12.711,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:15:58.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.014,"lat_p95_ms":12.432,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:15:59.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.004,"lat_p95_ms":12.638,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:00.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.797,"lat_p95_ms":12.463,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:01.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.063,"lat_p95_ms":12.725,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:02.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.954,"lat_p95_ms":12.681,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:03.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.995,"lat_p95_ms":12.681,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:04.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.891,"lat_p95_ms":14.518,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:05.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.216,"lat_p95_ms":12.623,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:06.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.345,"lat_p95_ms":13.022,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:07.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.842,"lat_p95_ms":12.506,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:08.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.86,"lat_p95_ms":12.494,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:09.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.829,"lat_p95_ms":12.674,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:10.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.954,"lat_p95_ms":12.609,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:11.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.88,"lat_p95_ms":12.749,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:12.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.934,"lat_p95_ms":12.455,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:13.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.973,"lat_p95_ms":12.522,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:14.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.693,"lat_p95_ms":13.436,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:15.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.567,"lat_p95_ms":13.288,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:16.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.524,"lat_p95_ms":13.207,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:17.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.409,"lat_p95_ms":13.362,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:18.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.546,"lat_p95_ms":13.164,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:19.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.265,"lat_p95_ms":13.779,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:20.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.101,"lat_p95_ms":12.673,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:21.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.975,"lat_p95_ms":12.642,"layer":1,"low":0,"rejected":0,"rtt_ms":12,"skipped":0,"t":"2026-12-17T04:16:22.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.051,"lat_p95_ms":12.577,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:16:23.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.096,"lat_p95_ms":12.438,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:16:24.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":11.974,"lat_p95_ms":12.486,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:25.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.035,"lat_p95_ms":12.617,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:26.489Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.131,"lat_p95_ms":12.663,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:27.490Z","viewer":2}
+{"event":"second","fps":30,"high":30,"jitter_ms":40,"lat_p50_ms":12.153,"lat_p95_ms":12.618,"layer":1,"low":0,"rejected":0,"rtt_ms":11,"skipped":0,"t":"2026-12-17T04:16:28.490Z","viewer":2}
+{"event":"second","fps":29,"high":29,"jitter_ms":40,"lat_p50_ms":12.091,"lat_p95_ms":12.529,"layer":1,"low":0,"rejected":0,"rtt_ms":10,"skipped":0,"t":"2026-12-17T04:16:29.489Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:30.490Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:31.490Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:32.490Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:33.489Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:34.489Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:35.489Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:36.490Z","viewer":2}
+{"err":"live session closed: the live stream ended (code 0)","event":"ended","t":"2026-12-17T04:16:37.490Z","viewer":2}

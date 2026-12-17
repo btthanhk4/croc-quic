@@ -1,0 +1,129 @@
+{
+ "host": {
+  "sources": [
+   "canvas",
+   "webcam",
+   "canvas",
+   "canvas"
+  ],
+  "switch_failed": [],
+  "states": [
+   "live",
+   "ended"
+  ],
+  "video_frames_per_s": 44.4,
+  "audio_packets_per_s": 36.2,
+  "low_layer_frames_per_s": 19.8,
+  "audio_stamp_error_ms_last": 10.4,
+  "audio_path": "track-processor"
+ },
+ "viewer1": {
+  "warmup_ms": 2610,
+  "warmup_method": "encoder",
+  "picture_after_page_ms": 3587,
+  "join_ms": 917,
+  "first_video_go_ms": 923,
+  "first_chunk_at_page_ms": 948,
+  "first_decoded_ms": 973,
+  "first_frame_drawn_ms": 977,
+  "by_clock": {
+   "audio": {
+    "seconds": 59,
+    "drawn": 1728,
+    "within30": 1718,
+    "late_skipped": 13,
+    "within30_of_drawn": 0.9942,
+    "within30_of_all": 0.9868
+   },
+   "local": {
+    "seconds": 13,
+    "drawn": 380,
+    "within30": 376,
+    "late_skipped": 2,
+    "within30_of_drawn": 0.9895,
+    "within30_of_all": 0.9843
+   }
+  },
+  "glass_to_glass_ms": {
+   "median": 87.0,
+   "max": 138,
+   "n": 72
+  },
+  "audio_minus_local_ms_median": -88.0,
+  "go_fps": {
+   "median": 30.0,
+   "min": 0,
+   "seconds_below_20": 16,
+   "n": 86
+  },
+  "drawn_fps": {
+   "median": 30.0,
+   "min": 6
+  },
+  "go_totals": {
+   "received": 2120,
+   "skipped": 0,
+   "rejected": 0
+  },
+  "decode_errors": 0,
+  "layers": [
+   1
+  ],
+  "states": [
+   "source_switched",
+   "source_switched",
+   "source_switched",
+   "ended"
+  ]
+ },
+ "viewer2": {
+  "warmup_ms": 1927,
+  "warmup_method": "encoder",
+  "picture_after_page_ms": 2031,
+  "join_ms": 50,
+  "first_video_go_ms": 54,
+  "first_chunk_at_page_ms": 74,
+  "first_decoded_ms": 102,
+  "first_frame_drawn_ms": 104,
+  "by_clock": {
+   "local": {
+    "seconds": 44,
+    "drawn": 1272,
+    "within30": 1261,
+    "late_skipped": 11,
+    "within30_of_drawn": 0.9914,
+    "within30_of_all": 0.9829
+   }
+  },
+  "glass_to_glass_ms": {
+   "median": 23.0,
+   "max": 99,
+   "n": 44
+  },
+  "go_fps": {
+   "median": 30.0,
+   "min": 0,
+   "seconds_below_20": 17,
+   "n": 58
+  },
+  "drawn_fps": {
+   "median": 30.0,
+   "min": 12
+  },
+  "go_totals": {
+   "received": 1271,
+   "skipped": 0,
+   "rejected": 0
+  },
+  "decode_errors": 0,
+  "layers": [
+   1
+  ],
+  "states": [
+   "source_switched",
+   "source_switched",
+   "source_switched",
+   "ended"
+  ]
+ }
+}

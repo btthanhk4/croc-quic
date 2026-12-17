@@ -1,0 +1,2 @@
+livebench: a viewer could not join: live session closed: no such live room (code 4)
+exit=1
