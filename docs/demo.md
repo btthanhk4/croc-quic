@@ -1,12 +1,13 @@
 # Kịch bản demo croc-quic
 
-Demo khoảng 6 phút, đặt sau slide "Demo trực tiếp". Thầy sẽ thấy năm điều:
+Demo khoảng 8 phút, đặt sau slide "6. Demo". Thầy sẽ thấy sáu điều:
 
 1. relay trên máy AWS chỉ nghe một cổng UDP;
 2. một tệp đi từ máy gửi qua relay tới máy nhận;
 3. Wireshark chỉ thấy QUIC trên UDP, không có gói TCP nào tới relay;
 4. ngắt giữa chừng rồi chạy lại, chỉ phần còn thiếu được gửi;
-5. SHA-256 ở hai đầu khớp nhau.
+5. SHA-256 ở hai đầu khớp nhau;
+6. livestream: một trang Studio phát hình và tiếng, trang Player xem qua mã mời, cũng qua relay ở Sydney trên đúng cổng UDP đó.
 
 Địa chỉ IP của relay, vân tay chứng chỉ và mật khẩu relay không ghi trong repo. Trên máy demo, `demo-env.ps1` đặt hai giá trị đầu và đọc mật khẩu qua SSH vào biến môi trường, không ghi ra tệp. Trong tài liệu này, `<IP>` là IP public của máy EC2 (vùng ap-southeast-2).
 
@@ -18,7 +19,7 @@ Demo khoảng 6 phút, đặt sau slide "Demo trực tiếp". Thầy sẽ thấy
 - [ ] Security Group của máy EC2 mở inbound UDP 9009.
 - [ ] Cài Wireshark (kèm Npcap) trên laptop. Máy hiện chưa có.
 - [ ] Thư mục demo trên laptop có:
-  - `croc-quic.exe` (bản Windows, cùng build với relay);
+  - `croc-quic.exe` (bản Windows có lệnh `croc live`, build từ commit `ec773ab0`, cùng mã với relay đang chạy; SHA-256 bắt đầu bằng `14e8547a87734af1`);
   - `demo-env.ps1`;
   - `demo-20MiB.bin` (tệp ngẫu nhiên).
 - [ ] Tạo tệp lớn cho phần ngắt và chạy lại, dữ liệu ngẫu nhiên (không nén được), trong PowerShell:
@@ -28,6 +29,8 @@ Demo khoảng 6 phút, đặt sau slide "Demo trực tiếp". Thầy sẽ thấy
   [IO.File]::WriteAllBytes("$PWD\demo-300MiB.bin", $b)
   ```
 
+- [ ] Laptop có Edge hoặc Chrome bản mới (cần WebCodecs). `croc live` tự mở trang trong trình duyệt mặc định; nếu trình duyệt mặc định là Firefox, chạy với `--no-browser` rồi dán địa chỉ in ra vào Edge.
+- [ ] Chạy thử bước livestream với **webcam thật** một lần, kể cả chat và đổi nguồn. Các lượt đo đã chạy với camera ảo trong Edge không giao diện, chưa với camera thật.
 - [ ] Chạy thử trọn kịch bản một lần, trên đúng mạng sẽ dùng khi demo nếu được.
 - [ ] Nếu có máy thứ hai: chép `croc-quic.exe` và `demo-env.ps1` sang. Máy đó không có khóa SSH, nên script sẽ hỏi mật khẩu relay; gõ tay.
 
@@ -149,13 +152,41 @@ Lần chạy thử ngày 15/12 thoát sau 5,6 giây.
 
 > "croc-quic không lén lùi về TCP. Khi UDP bị chặn, nó báo đúng nguyên nhân."
 
-### Bước 7: quay lại slide
+### Bước 7: livestream (2 phút, A và B)
 
-Mở slide kết quả, hoặc `docs/bao-cao/croc-quic-bao-cao.pdf`.
+Ở A (streamer):
+
+```powershell
+.\croc-quic.exe live --simulcast
+```
+
+1. Trình duyệt mở trang **Studio** tại `127.0.0.1`. Bấm **📷 Webcam + Mic** và cho phép dùng camera. Không có camera thì bấm **🧪 Cam ảo**: trang tự vẽ đồng hồ và phát tiếng bíp mỗi giây.
+2. Ô **Mã mời** hiện mã dạng `từ1-từ2-từ3-từ4-từ5-từ6-<16 hex>`; cửa sổ A cũng in `Live. Invite code: …`. Bấm **📋 Copy**.
+
+Ở B (viewer):
+
+```powershell
+.\croc-quic.exe live --code <mã mời>
+```
+
+3. Trình duyệt mở trang **Player** và hiện hình sau khoảng 1 giây. Bấm **🔊 Bật âm thanh**. Nếu A và B cùng một laptop, đeo tai nghe hoặc giữ Player tắt tiếng, kẻo mic thu lại tiếng loa.
+4. Gõ một tin chat ở Player, tin hiện ở Studio.
+5. Nếu còn thời gian, đổi nguồn ở Studio (Webcam ↔ Cam ảo): Player không bị ngắt.
+6. Bấm **⏹ Kết thúc live** ở Studio: Player báo phiên đã kết thúc trong khoảng 1 giây.
+
+Lượt chạy ngày 17/12 qua relay ở Sydney, dùng Edge không giao diện và cam ảo: 30 khung/s, hình hiện sau 171 ms kể từ lúc Studio đọc khung, không khung nào bị bỏ (`benchmark/results/livestream/ui-inet-20261217T011542Z/`).
+
+> "Cùng relay đó, cùng cổng UDP 9009, giờ làm SFU: streamer gửi lên một lần, relay chép bản mã tới từng người xem. Relay không có khóa, nên không xem được hình. Mã mời gồm 6 từ: hai từ để relay tìm phòng, bốn từ là mật khẩu PAKE để người xem nhận khóa từ streamer. Phần hex cuối ghim khóa công khai của streamer, nên relay không giả được streamer."
+
+### Bước 8: quay lại slide
+
+Mở slide kết quả, hoặc tệp `Bao-cao-cuoi-ky-LTM-nhom-BT1.pdf`.
 
 ## 3. Bố trí khi chỉ có một laptop
 
 Hai cửa sổ PowerShell A và B trên cùng laptop vẫn đi qua relay ở Sydney, nên vẫn là truyền qua Internet thật. Cách này đã chạy thử ngày 15/12, hash khớp. Khi nói, ghi rõ: "bên nhận chạy trên cùng máy, nhưng dữ liệu vẫn đi qua relay ở AWS".
+
+Livestream cũng chạy được trên một laptop: Studio và Player là hai tab, mỗi tab nối với một tiến trình `croc-quic.exe live` riêng, và cả hai đều đi qua Sydney (đã chạy ngày 17/12).
 
 Cũng có thể đặt bên nhận ngay trên máy EC2, qua cửa sổ D. Trên Linux, croc chỉ nhận mã qua biến môi trường:
 
@@ -173,6 +204,9 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
 | `bad password` | lỗi khi vào relay | `demo-env.ps1` chưa đọc được mật khẩu. Chạy lại script, hoặc gõ tay khi được hỏi |
 | Máy EC2 tắt hoặc relay chết | không có phản hồi QUIC | `sudo systemctl restart croc-quic` ở D. Nếu không vào được máy: chạy relay ngay trên laptop bằng `.\croc-quic.exe relay` (mật khẩu mặc định `pass123`), rồi ở A và B đặt `CROC_RELAY=127.0.0.1:9009`, `CROC_PASS=pass123` và `CROC_RELAY_CERT_SHA256` bằng vân tay relay in ra |
 | Truyền chậm vì mạng yếu | bước 5 quá lâu | Ngắt sớm hơn, khoảng 20%, hoặc dùng tệp nhỏ hơn |
+| Studio báo không mã hóa được H.264 hoặc Opus | dòng trạng thái đỏ ở Studio | Mở trang bằng Edge hoặc Chrome bản mới (chạy `croc-quic.exe live --no-browser` rồi dán địa chỉ) |
+| Bấm Webcam mà không có hình | Studio báo lỗi thiết bị | Ứng dụng khác đang giữ camera (Zoom, Teams). Đóng nó, hoặc bấm **🧪 Cam ảo** |
+| Player báo `no such live room (code 4)` | ngay khi chạy lệnh ở B | Mã gõ sai, hoặc mã đã bị đổi (đã bấm 🔁 Đổi mã mời). Copy lại mã đang hiện ở Studio |
 | Không kịp demo trực tiếp | | Chiếu video quay buổi chạy thử (nên quay sẵn bằng Win + G) |
 
 ## 5. Câu hỏi thầy có thể hỏi
@@ -185,3 +219,7 @@ CROC_SECRET=<mã> CROC_RELAY=127.0.0.1:9009 CROC_RELAY_CERT_SHA256=<vân tay> \
 - **Số liệu có đáng tin không?** Mỗi ô có ít nhất 10 lượt đo, thứ tự xáo ngẫu nhiên. Có CI95 bootstrap. Chỉ gọi là khác biệt khi CI không chứa 0 và chênh ít nhất 5%. Dữ liệu thô nằm trong repo; bảng và biểu đồ sinh lại bằng hai lệnh. Các batch đo trên laptop bị loại vì đồng hồ WSL2 chạy nhanh 1,5–1,9%.
 - **Có dùng được với croc gốc không?** Không. Đây là lựa chọn có chủ đích (F-10): croc-quic không nói TCP.
 - **Nếu UDP bị chặn thì sao?** Lệnh thoát sau khoảng 5 giây và nêu rõ UDP (AC-5, bước 6). Không lùi về TCP, để không che giấu vấn đề.
+- **Relay có xem được livestream không?** Không. Mỗi khung được ký Ed25519 và mã hóa AES-GCM bằng khóa chỉ streamer và người xem có, nhận qua PAKE. Relay chỉ đọc phần header rõ (track, keyframe, số thứ tự) để định tuyến. Test cho relay độc hại tìm nội dung rõ trong mọi gói: không thấy; relay sửa gói: viewer từ chối hết.
+- **Vì sao mỗi khung video là một stream?** Một khung mất gói không chặn các khung sau (tránh nghẽn đầu hàng giữa các khung). Tiếng đi bằng DATAGRAM: gói tiếng trễ thì bỏ, không gửi lại.
+- **Một relay chịu bao nhiêu người xem?** Trên máy 2 vCPU đã đo 200 viewer 720p (432 Mbit/s) với 65–71% một luồng CPU. 1.000 viewer mới là ngoại suy, khi đó băng thông ra thường hết trước CPU.
+- **Người mạng yếu thì sao?** Streamer phát hai tầng 720p và 360p; relay tự hạ người đang rớt khung xuống 360p và thử nâng lại với thời gian chờ tăng gấp đôi. Đo với 600 kbit/s: xem 24 khung/s ở 360p, ba người mạng khỏe vẫn 30 khung/s.
