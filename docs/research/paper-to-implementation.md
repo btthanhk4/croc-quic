@@ -5,7 +5,7 @@ Bảng này là bàn giao cho tiêu chí AC-10 của đặc tả. Mỗi giả th
 **Quy ước.**
 
 - Đường dẫn tính từ thư mục gốc `croc-quic`.
-- Số dòng ứng với mã nguồn của binary đã đo, ghi trong `benchmark/results/build/source-20261214T132031Z.json` (croc-quic `53e5fc6e301b`).
+- Số dòng ứng với mã nguồn của binary đã đo, ghi trong `benchmark/results/build/source-20261214T132031Z.json` (croc-quic `53e5fc6e301b`). Đây là bản đầu của croc-quic, bản mà E1–E8 đo. Bản sau tối ưu thêm các thay đổi ở `docs/speed-1712.md`; chúng không đổi kết luận nào trong bảng này, trừ điểm yếu ở H3 đã được khắc phục.
 - [P1] là Langley et al., SIGCOMM 2017. [P2] là Zhang et al., WWW 2024. Hai bài được tóm tắt và đối chiếu ở `docs/research/literature-review.md`. Các mục RFC được phân tích ở `docs/research/quic-rfc-analysis.md`.
 - Mọi con số ở cột kết quả trỏ được tới một tệp trong `benchmark/results/`. Cách tính và bảng đầy đủ nằm ở `docs/report.md`.
 - Một ô ghi **chờ** nghĩa là bằng chứng phải lấy từ lần chạy trên binary cuối, và lần chạy đó chưa xong.

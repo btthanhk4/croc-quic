@@ -133,7 +133,7 @@ Lượt chậm nhất (86,6 Mbit/s) có 253 mẫu luồng của receiver ở tr�
 
 Lượt 91,2 Mbit/s khác: trong 628 ms mọi tiến trình cùng chờ đĩa (PSI `io.full`), và stack dừng ở journal của ext4 (`do_get_write_access`). Tức là đĩa ảo VHDX của WSL bị khựng.
 
-Hai hệ thống ghi tệp giống nhau. Mỗi luồng nhận gọi `WriteAt` lên cùng một tệp, ngoài khóa trạng thái: `croc-v11.7.2/src/croc/croc.go:3892-3897` và `src/croc/croc.go:3597-3602` của croc-quic. Vì vậy hiện tượng này có thể xảy ra với cả hai. Hai lần đo trên không cho thấy dấu hiệu relay suy giảm khi chạy lâu: CPU của relay gần như bằng nhau. Chênh 4/24 so với 0/24 chỉ đạt p ≈ 0,055 (kiểm định Fisher một phía), chưa đủ để quy cho cách chạy relay.
+Hai hệ thống ghi tệp giống nhau. Mỗi luồng nhận gọi `WriteAt` lên cùng một tệp, ngoài khóa trạng thái: `croc-v11.7.2/src/croc/croc.go:3892-3897` và `src/croc/croc.go:3815-3820` của croc-quic. Vì vậy hiện tượng này có thể xảy ra với cả hai. Hai lần đo trên không cho thấy dấu hiệu relay suy giảm khi chạy lâu: CPU của relay gần như bằng nhau. Chênh 4/24 so với 0/24 chỉ đạt p ≈ 0,055 (kiểm định Fisher một phía), chưa đủ để quy cho cách chạy relay.
 
 Lab không sửa lỗi này. Thay vào đó:
 

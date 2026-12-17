@@ -115,7 +115,7 @@ Hai dòng hash phải giống nhau. Nếu B là máy khác, chạy `Get-FileHash
 
 ### Bước 5: ngắt rồi chạy lại (2 phút, A và B)
 
-Dùng một mã tự đặt, để lần chạy lại dùng lại đúng mã đó. **Bốn ký tự đầu phải khác mọi mã đã dùng trong buổi**: croc lấy 4 ký tự đầu làm tên room ở relay (`src/codephrase/codephrase.go:246`). Một room cũ còn treo sẽ làm relay trả "room full", và client báo `relay admission rejected`.
+Dùng một mã tự đặt, để lần chạy lại dùng lại đúng mã đó. **Bốn ký tự đầu phải khác mọi mã đã dùng trong buổi**: croc lấy 4 ký tự đầu làm tên room ở relay (`src/codephrase/codephrase.go:304`). Một room cũ còn treo sẽ làm relay trả "room full", và client báo `relay admission rejected`.
 
 Ở A:
 
