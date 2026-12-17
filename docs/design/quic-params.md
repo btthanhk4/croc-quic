@@ -36,9 +36,23 @@ BDP = băng thông × RTT, tính bằng byte (1 Mbit/s = 125 000 byte/s):
 | `MaxIncomingStreams` (client) | −1 (không nhận) | 100 | Relay không bao giờ mở stream về client. |
 | `MaxIncomingUniStreams` | −1 cả hai phía | 100 | croc-quic không dùng stream một chiều (xem `protocol.md` mục 8, D3). |
 | Kích thước gói | quic-go: bắt đầu 1280 byte, DPLPMTUD (RFC 8899) tìm MTU | như vậy | veth của lab có MTU 1500. Giữ PMTUD bật vì nó là hành vi mặc định trên đường thật. |
-| Điều khiển tắc nghẽn | Reno của quic-go (β = 0,7, cửa sổ khởi đầu 32 gói, HyStart, pacing) | Reno | quic-go v0.66.0 chỉ có Reno (`internal/congestion/reno_sender.go`). Phía TCP dùng CUBIC mặc định của Linux. Hai bên vì vậy khác thuật toán; báo cáo phải tính đến điều này khi so goodput dưới mất gói (H3). |
+| Điều khiển tắc nghẽn | Reno của quic-go đã vá: giả lập 4 luồng khi truyền tệp, bỏ qua mất gói ngẫu nhiên, cửa sổ đầu theo RTT (đoạn dưới bảng) | Reno (β = 0,7, cửa sổ đầu 32 gói, HyStart, pacing) | quic-go v0.66.0 chỉ có Reno (`internal/congestion/reno_sender.go`). Phía TCP dùng CUBIC mặc định của Linux. Hai bên vì vậy khác thuật toán; báo cáo phải tính đến điều này khi so goodput dưới mất gói (H3). |
+| Hàng đợi gói đã nhận của mỗi kết nối | 2.048 gói (vá) | 256 gói | 256 gói là 3 ms ở 1 Gbit/s, ngắn hơn một lần dọn rác hay một lần ghi đĩa chậm. Gói không vừa bị bỏ và phải gửi lại. |
+| Đọc và gửi theo lô (Linux, vá) | UDP_GRO; lô GSO 45 gói; tối đa 128 gói mỗi vòng | không GRO; lô 14 gói; 32 gói | Giảm số lời gọi hệ thống và số vòng lặp, tức CPU ở 1 Gbit/s. Không đổi gì trên đường truyền. |
 | GSO | tắt trong lab (`QUIC_GO_DISABLE_GSO=true`), trừ điểm `gso-on` của E7 | bật nếu kernel hỗ trợ | Giữ một biến số cố định; E7 đo riêng tác động CPU của GSO. |
 | Bộ đệm socket UDP | quic-go xin 7 MiB; lab nâng `net.core.rmem_max`/`wmem_max` lên 16 MiB cho cả hai hệ thống | — | Không có trần này, quic-go chỉ nhận được bộ đệm mặc định (~208 KiB) và làm rơi gói ở 1 Gbit/s. |
+
+**Điều khiển tắc nghẽn (lệch D9).** D9 yêu cầu không sửa thuật toán. Ba chỗ dưới đây sửa Reno của quic-go, mỗi chỗ xử lý một điểm chậm đã đo được; mã ở `third_party/quic-go/internal/congestion` và `internal/ackhandler/congestion_croc.go`.
+
+1. *Bốn luồng trên một kết nối* (`Config.CongestionFlows`). croc v11 gửi trên 4 kết nối TCP, mỗi kết nối một cửa sổ. Relay và client truyền tệp vì vậy dùng phép cộng và nhân của 4 luồng Reno; livestream dùng 1 luồng.
+2. *Bỏ qua mất gói ngẫu nhiên* (`Config.TolerateRandomLoss`, `loss_gate.go`). Reno coi mọi gói mất là tắc nghẽn. Khi nút nghẽn đầy thì hàng đợi ở đó cũng đầy và RTT tăng theo, nên một gói mất lúc RTT không tăng nhiều khả năng hỏng trên đường. Cửa sổ giữ nguyên nếu đủ hai điều kiện:
+   - RTT nhỏ nhất của vòng vượt RTT nhỏ nhất của kết nối không quá một ngưỡng: một phần tám RTT, kẹp trong 2–16 ms, hoặc nửa hàng đợi lớn nhất đã thấy lúc mất gói;
+   - tỉ lệ mất không quá 10 %, tính trên ít nhất 100 gói. Đường có bộ điều tiết (policer) hoặc bộ đệm rất nông làm rơi gói mà không tăng RTT; mức trần này buộc kết nối giảm tốc.
+
+   Mọi trường hợp khác giảm cửa sổ như Reno. `CROC_LOSS_GATE=0` tắt quy tắc này (chỉ dùng cho thí nghiệm).
+3. *Cửa sổ đầu theo RTT* (`initial_window.go`). 32 gói mỗi vòng trên đường 145 ms chỉ là 2,3 Mbit/s, nên tệp nhỏ mất nhiều vòng slow start. Sau mẫu RTT đầu tiên, cửa sổ đầu là lượng dữ liệu của 10 Mbit/s trong một RTT, kẹp trong 32–256 gói, chỉ khi truyền tệp. RFC 9002 §7.2 khuyến nghị (SHOULD) tối đa 10 gói; quic-go vốn đã dùng 32. Pacing vẫn dàn đều các gói này trong một RTT.
+
+BBR cũng được thử và cho tốc độ tương đương dưới mất gói. Nó bị loại vì phức tạp hơn nhiều và lấy phần băng thông khác hẳn Reno khi đi chung đường với luồng khác (`docs/speed-1712.md`).
 
 **Cửa sổ đầu 9 MiB ở client.** Sender gửi tối đa 8 MiB đầu tiên mà không chờ người nhận trả lời câu hỏi có nhận tệp hay không (`protocol.md` §4.2). Phần dữ liệu này nằm trong cửa sổ nhận của client tới khi có câu trả lời. Cửa sổ nhỏ hơn gây ra hai việc:
 

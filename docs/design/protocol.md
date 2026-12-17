@@ -82,11 +82,14 @@ Ngữ nghĩa đóng stream (`src/quictransport/stream.go:108-182`):
 | Thao tác | Frame QUIC | Dùng khi |
 |---|---|---|
 | `Close` | FIN; client còn đọc tiếp tối đa 3 s chờ FIN của relay, rồi STOP_SENDING mã 0 | kết thúc bình thường |
-| `Close` sau khi người dùng hủy | RESET_STREAM + STOP_SENDING mã 1 | Ctrl-C (F-7) |
+| `Close` sau khi người dùng hủy | như `CloseWithError(1)` | Ctrl-C (F-7) |
 | `CloseGracefully(code)` | FIN cho dữ liệu đã xếp hàng + STOP_SENDING mang `code` | relay từ chối bắt tay: lời đáp "bad password" vẫn tới client |
-| `CloseWithError(code)` | RESET_STREAM + STOP_SENDING mang `code` | hủy, chuyển tiếp lỗi của peer |
+| `CloseWithError(code)` ở relay | RESET_STREAM + STOP_SENDING mang `code` | chuyển tiếp lỗi của peer |
+| `CloseWithError(code)` ở client | RESET_STREAM mang `code`, rồi đọc tiếp tới khi relay đáp | hủy, báo lỗi của mình |
 
 `Close` đánh thức một `Read` đang chặn đúng như `net.Conn` yêu cầu. quic-go chỉ cho một `Read` chạy một lúc, nên `Close` đặt read deadline về hiện tại thay vì `CancelRead`, rồi mới đọc cạn (`src/quictransport/stream.go:125-151`). Lỗi đọc/ghi được bọc thành `ClosedError`, giữ lại mã ứng dụng, cho biết mã đến từ peer hay từ phía mình, và cho biết có phải timeout không (`src/quictransport/stream.go:223-274`).
+
+Client chờ relay đáp vì QUIC chỉ báo CONNECTION_CLOSE một lần: gói đó mất thì peer bên kia phải đợi hết 30 s idle timeout mới biết. RESET_STREAM thì được gửi lại tới khi có ACK. `Dialer.Close` với mã khác 0 vì vậy chờ các stream được relay kết thúc, tối đa 2 PTO + 1 RTT và không quá 1 s, rồi mới đóng kết nối (`TestCancelSurvivesLostPackets`: mất 3 gói ngay lúc hủy, peer vẫn biết trong vòng 5 s).
 
 ## 3. Relay: bắt tay, ghép room, chép byte (D4)
 
@@ -206,6 +209,10 @@ Giao thức của croc đi từng đơn vị dữ liệu một, mỗi đơn vị
 - **Khung dữ liệu**, nằm trọn trong phần mã hóa AES-GCM: 4 byte (số của đơn vị dịch trái một bit, bit 0 báo có nén), 8 byte vị trí trong đơn vị, rồi dữ liệu của một chunk. Chunk của nhiều đơn vị có thể đi xen kẽ trên N stream.
 - **Chống sửa và phát lại:** receiver giữ một bitmap cho mỗi đơn vị và từ chối chunk trùng, chunk ngoài phạm vi hoặc của đơn vị chưa xin.
 - **Kiểm hash:** một gói được kiểm hash trong bộ nhớ trước khi bất kỳ tệp nào của nó được ghi. Tệp lớn được ghi khi dữ liệu tới, băm cùng lúc, và chỉ được tính là xong khi hash đúng. Bước đọc lại cả tệp để băm của croc không còn.
+- **Giới hạn:** receiver xin nhiều hơn 4 lần cửa sổ 64 đơn vị trong một `pull` thì sender coi là lỗi giao thức, không cấp phát theo số đó.
+- **Ghi đè:** tệp có sẵn chỉ bị đổi kích thước khi chunk đầu tiên của nó tới. Lượt truyền hỏng hoặc bị hủy sớm không đụng tới các tệp chưa đến lượt. Câu trả lời ghi đè của người dùng được nhớ qua các lần nối lại.
+- **`--stdout`:** mỗi tệp được in một lần, ngay khi xong, rồi bị xóa khỏi đĩa. Mất kết nối hay bị hủy giữa chừng cũng không để lại tệp dở.
+- **Nén:** như croc, mỗi chunk của tệp nén được thì nén bằng DEFLATE. croc chỉ mã hóa Huffman; croc-quic dùng DEFLATE mức 1, tức tìm cả đoạn lặp, nên mã nguồn và JSON còn 13–31 % thay vì 59–65 %. Định dạng không đổi, client cũ đọc được (`src/compress/compress.go`).
 - **Không fsync:** croc-quic không ép hệ điều hành ghi xuống đĩa sau mỗi tệp, như `cp` hay `curl`. Mất điện ngay sau khi nhận xong thì tệp vừa nhận có thể chưa nằm trên đĩa; croc v11 có fsync.
 - **Không dùng đường ống khi:** sender chạy `--ask`, chọn `--hash` khác xxhash, peer là bản cũ, hoặc đặt `CROC_NO_PIPELINE=1` (chỉ dùng để so sánh).
 
@@ -233,6 +240,13 @@ Tiếp tục lượt truyền dở (D5): giữ nguyên cơ chế của croc. Rec
 
 - khi `transfer()` trả về lỗi, trước khi đóng control stream rồi tới data stream (`src/croc/croc.go:2097-2104`, `:2026-2033`);
 - khi một worker báo lỗi qua `attempt.report`, trước khi report đóng control stream (`src/croc/croc.go:2014-2021`, `:644-649`). Lỗi mất data stream là ngoại lệ, vẫn đóng bằng FIN: peer có thể đã đi, hoặc lượt truyền vừa xong.
+
+**Khi bên lỗi đã nói rõ lý do.** Lỗi mang mã 6 đi kèm tin nhắn `error` của croc trên control stream. Nếu tin đó đã gửi, control stream kết thúc bằng FIN thay vì RESET_STREAM, vì RESET_STREAM có thể hủy chính tin nhắn chưa tới. Bên kia đọc theo hai quy tắc, để không nhầm một peer đã bỏ cuộc với rớt mạng:
+
+- data stream kết thúc bất ngờ thì chờ control stream nói lý do, tối đa 1 s (`reasonGrace`). Mất mạng thật làm mọi stream hỏng cùng lúc nên không phải chờ;
+- ghi vào control stream hỏng thì đọc nốt những gì peer đã gửi trước khi kết luận (`controlReader.lastWords`).
+
+Trước 17/12, sender trả lời "không" ở câu hỏi của `--ask` làm receiver treo 9/12 lần thử (`TestSenderDeclines`).
 
 Thứ tự này do test AC-7 chạy với `-race` phát hiện. Ở ca sai mã, bên phát hiện PAKE hỏng từng đóng control stream bằng FIN trước khi gửi mã, nên 5/10 lần bên kia chỉ thấy EOF thay vì mã 2. Sau khi sửa, `TestAC7WrongCodeWritesNoFileByte` và `TestAC7TamperedCiphertextFailsTheTransfer` qua 10/10 lần với `-race`: bên kia nhận mã 2, hoặc mã 3 khi ciphertext bị sửa.
 
