@@ -98,8 +98,9 @@ const (
 	// of the patched quic-go in third_party/quic-go). croc v11 sent its data on
 	// DefaultStreams TCP connections, each with its own window, so one loss
 	// slowed one of them; croc-quic carries those streams on one connection.
-	// Emulating as many flows restores that behaviour under loss, and is no
-	// more aggressive towards other traffic than croc v11 was.
+	// Emulating as many flows makes up for that. How it then shares a
+	// bottleneck with other TCP flows is measured by experiment OPT3
+	// (benchmark/harness/coexist.py).
 	CongestionFlows = DefaultStreams
 	// CongestionFlowsEnv overrides CongestionFlows, for experiments only
 	// (1 gives the plain Reno of quic-go).
