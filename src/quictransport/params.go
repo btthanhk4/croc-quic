@@ -11,6 +11,8 @@
 package quictransport
 
 import (
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -90,7 +92,28 @@ const (
 	// client connection at the relay: 1 control stream and MaxStreams data
 	// streams, with headroom for a reconnect that overlaps old streams.
 	RelayMaxIncomingStreams = 2 * (1 + MaxStreams)
+
+	// CongestionFlows is the number of Reno flows that the congestion
+	// controller of a file-transfer connection emulates (Config.CongestionFlows
+	// of the patched quic-go in third_party/quic-go). croc v11 sent its data on
+	// DefaultStreams TCP connections, each with its own window, so one loss
+	// slowed one of them; croc-quic carries those streams on one connection.
+	// Emulating as many flows restores that behaviour under loss, and is no
+	// more aggressive towards other traffic than croc v11 was.
+	CongestionFlows = DefaultStreams
+	// CongestionFlowsEnv overrides CongestionFlows, for experiments only
+	// (1 gives the plain Reno of quic-go).
+	CongestionFlowsEnv = "CROC_CONGESTION_FLOWS"
 )
+
+// congestionFlows returns CongestionFlows, or the value of CongestionFlowsEnv
+// when it holds an integer from 1 to MaxStreams.
+func congestionFlows() int {
+	if v, err := strconv.Atoi(os.Getenv(CongestionFlowsEnv)); err == nil && v >= 1 && v <= MaxStreams {
+		return v
+	}
+	return CongestionFlows
+}
 
 // ClientConfig returns the QUIC configuration used by croc clients. Clients
 // never accept streams from the relay, so incoming stream credit is zero.
@@ -106,6 +129,7 @@ func ClientConfig() *quic.Config {
 		MaxConnectionReceiveWindow:     MaxConnectionReceiveWindow,
 		MaxIncomingStreams:             -1,
 		MaxIncomingUniStreams:          -1,
+		CongestionFlows:                congestionFlows(),
 	}
 }
 
@@ -123,6 +147,7 @@ func RelayConfig() *quic.Config {
 		MaxIncomingStreams:             RelayMaxIncomingStreams,
 		MaxIncomingUniStreams:          -1,
 		Allow0RTT:                      false,
+		CongestionFlows:                congestionFlows(),
 	}
 }
 
@@ -148,12 +173,17 @@ func LiveClientConfig() *quic.Config {
 	conf.MaxIncomingUniStreams = LiveClientUniStreams
 	conf.MaxIdleTimeout = LiveMaxIdleTimeout
 	conf.KeepAlivePeriod = LiveKeepAlivePeriod
+	// A streamer's upload is one flow of media, not the data streams of a
+	// file transfer.
+	conf.CongestionFlows = 1
 	return conf
 }
 
 // LiveRelayConfig is RelayConfig for a relay that also serves live rooms. The
 // relay cannot tell a live client from a file transfer before its first
-// stream, so the configuration covers both kinds of client.
+// stream, so the configuration covers both kinds of client: the connections
+// to viewers also use CongestionFlows. They carry a stream of fixed bitrate,
+// so the emulation only matters when a viewer's path is congested.
 func LiveRelayConfig() *quic.Config {
 	conf := RelayConfig()
 	conf.EnableDatagrams = true

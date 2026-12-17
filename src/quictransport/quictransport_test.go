@@ -788,3 +788,24 @@ func TestCodeFromError(t *testing.T) {
 		t.Error("unexpected code names")
 	}
 }
+
+func TestCongestionFlows(t *testing.T) {
+	t.Setenv(CongestionFlowsEnv, "")
+	if c := ClientConfig().CongestionFlows; c != CongestionFlows {
+		t.Fatalf("client emulates %d flows, want %d", c, CongestionFlows)
+	}
+	if c := LiveRelayConfig().CongestionFlows; c != CongestionFlows {
+		t.Fatalf("live relay emulates %d flows, want %d", c, CongestionFlows)
+	}
+	if c := LiveClientConfig().CongestionFlows; c != 1 {
+		t.Fatalf("live client emulates %d flows, want 1", c)
+	}
+	t.Setenv(CongestionFlowsEnv, "1")
+	if c := RelayConfig().CongestionFlows; c != 1 {
+		t.Fatalf("override ignored: %d", c)
+	}
+	t.Setenv(CongestionFlowsEnv, "99")
+	if c := RelayConfig().CongestionFlows; c != CongestionFlows {
+		t.Fatalf("out-of-range override accepted: %d", c)
+	}
+}

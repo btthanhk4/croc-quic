@@ -39,3 +39,5 @@ require (
 	github.com/tscholl2/siec v0.0.0-20240310163802-c2c6f6198406 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 )
+
+replace github.com/quic-go/quic-go => ./third_party/quic-go

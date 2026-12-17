@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -149,7 +150,7 @@ func (h *Host) Start(ctx context.Context) error {
 	room := h.invite.RoomID
 	h.mu.Unlock()
 
-	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixHost+room)
+	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixHost+room, JoinDialTimeout)
 	if err != nil {
 		return err
 	}
@@ -223,7 +224,7 @@ func (h *Host) run(ctx context.Context, c *connection) {
 func (h *Host) reconnect(ctx context.Context) (*connection, error) {
 	deadline := time.Now().Add(GraceWindow + HostSilence)
 	for attempt := 0; ; attempt++ {
-		c, err := h.resume(ctx)
+		c, err := h.resume(ctx, min(time.Duration(attempt+1)*ResumeDialStep, ResumeDialMax))
 		if err == nil {
 			return c, nil
 		}
@@ -241,11 +242,11 @@ func (h *Host) reconnect(ctx context.Context) (*connection, error) {
 	}
 }
 
-func (h *Host) resume(ctx context.Context) (*connection, error) {
+func (h *Host) resume(ctx context.Context, dial time.Duration) (*connection, error) {
 	h.mu.Lock()
 	room := h.invite.RoomID
 	h.mu.Unlock()
-	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixResume+room)
+	c, err := dialRoom(ctx, h.cfg.Relay, RoomPrefixResume+room, dial)
 	if err != nil {
 		return nil, err
 	}
@@ -327,12 +328,15 @@ func (h *Host) forceKeyframe() {
 
 // serve runs one connection until it fails.
 func (h *Host) serve(c *connection) *CloseError {
+	var heard atomic.Int64 // when the relay last sent something (Unix ns)
+	heard.Store(time.Now().UnixNano())
 	go sendVideo(c.ctx, c.conn, h.uploads)
-	go h.tick(c)
+	go h.tick(c, &heard)
 	var relay seqGuard // the relay counts its own messages per room
 	for {
 		payload, err := c.read()
 		if err == nil {
+			heard.Store(time.Now().UnixNano())
 			if isChatFrame(payload) {
 				h.receiveChat(payload)
 				continue
@@ -345,8 +349,9 @@ func (h *Host) serve(c *connection) *CloseError {
 	}
 }
 
-// tick pings the relay and adapts the upload bitrate.
-func (h *Host) tick(c *connection) {
+// tick pings the relay, adapts the upload bitrate, and gives the connection
+// up when the relay has been silent for HostStallTimeout.
+func (h *Host) tick(c *connection, heard *atomic.Int64) {
 	ticker := time.NewTicker(adaptPeriod)
 	defer ticker.Stop()
 	var lastPing time.Time
@@ -355,6 +360,10 @@ func (h *Host) tick(c *connection) {
 		case <-c.ctx.Done():
 			return
 		case now := <-ticker.C:
+			if silent := now.Sub(time.Unix(0, heard.Load())); silent > HostStallTimeout {
+				c.cancel(refuse(quictransport.CodeTimeout, "no answer from the relay for %s", silent.Round(100*time.Millisecond)))
+				return
+			}
 			h.mu.Lock()
 			if now.Sub(lastPing) >= PingPeriod {
 				lastPing = now

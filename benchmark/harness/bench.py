@@ -138,6 +138,11 @@ BIN = {
     "quic": os.environ.get("BENCH_QUIC_BIN", f"/home/{USER}/bench/bin/croc-quic"),
 }
 RELAY_PASS = "bench-relay-pass"
+# System "quic-reno" is the croc-quic binary with both speed changes of
+# 17/12/2026 switched off: plain Reno congestion control (one window for all
+# streams) and the PAKE handshake with the relay. It reproduces croc-quic
+# before those changes, so both can be measured in the same batch.
+RENO_ENV = {"CROC_CONGESTION_FLOWS": "1", "CROC_LEGACY_RELAY_HANDSHAKE": "1"}
 # Sender and receiver of the run in progress, killed if the harness stops.
 ACTIVE = set()
 JOIN_LIMIT = "1000000"  # same admission limits on both relays: never the bottleneck
@@ -342,8 +347,8 @@ class Relays:
 
     def relay_for(self, system, parallel):
         if system.startswith("quic"):
-            key = ("quic", 0)
-            port = 9009
+            key = ("quic-reno", 0) if system == "quic-reno" else ("quic", 0)
+            port = 9011 if system == "quic-reno" else 9009
             # No cap on QUIC connections per source either (S-8; croc v11 has
             # none): E5 opens 1 + 32 connections per peer, and a run killed at
             # its timeout leaves its connections at the relay until the idle
@@ -364,7 +369,8 @@ class Relays:
         proc = self.procs.get(key)
         if proc is None or proc.poll() is not None:
             log = open(os.path.join(self.logdir, f"relay-{key[0]}-{key[1]}.log"), "ab")
-            proc = subprocess.Popen(lab.node_command("rly", argv, user=USER), cwd=WORK, stdin=subprocess.DEVNULL,
+            env = RENO_ENV if key[0] == "quic-reno" else None
+            proc = subprocess.Popen(lab.node_command("rly", argv, user=USER, env=env), cwd=WORK, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=subprocess.STDOUT)
             self.procs[key] = proc
             time.sleep(1.0)
@@ -738,6 +744,8 @@ def run_one(cfg, run, relays, batch_dir, rng):
             global_flags += ["--chunk-size", str(int(p["chunk_size"]))]
         if system == "quic-conns":
             global_flags += ["--experiment-conn-per-stream"]
+        if system == "quic-reno":
+            extra_env.update(RENO_ENV)
         if not p.get("gso", False):
             extra_env["QUIC_GO_DISABLE_GSO"] = "true"
     else:

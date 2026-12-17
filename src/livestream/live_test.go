@@ -590,3 +590,50 @@ func TestLiveSetLayer(t *testing.T) {
 		t.Fatalf("automatic layer is %d on a fast link", lastTrack())
 	}
 }
+
+// TestLiveMediaReadyHoldsMedia joins with MediaReady: the keys arrive at once,
+// the media only once the channel is closed.
+func TestLiveMediaReadyHoldsMedia(t *testing.T) {
+	relay := startRelay(t, HubOptions{})
+	s := startStreamer(t, relay)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.run(ctx, 4000)
+	time.Sleep(1200 * time.Millisecond) // a GOP in the relay's cache
+	release := make(chan struct{})
+	var frames atomic.Int64
+	joined := make(chan *Viewer, 1)
+	go func() {
+		v, err := Join(context.Background(), ViewerConfig{Relay: relay.cfg, Code: s.host.Code(), MediaReady: release,
+			Events: ViewerEvents{Video: func(VideoFrame) { frames.Add(1) }}})
+		if err != nil {
+			t.Error(err)
+			close(joined)
+			return
+		}
+		joined <- v
+	}()
+	time.Sleep(700 * time.Millisecond)
+	select {
+	case <-joined:
+		t.Fatal("Join returned before MediaReady")
+	default:
+	}
+	if n := frames.Load(); n != 0 {
+		t.Fatalf("%d frames before MediaReady", n)
+	}
+	released := time.Now()
+	close(release)
+	v := <-joined
+	if v == nil {
+		return
+	}
+	defer v.Close()
+	for frames.Load() == 0 {
+		if time.Since(released) > time.Second {
+			t.Fatal("no picture within 1 s of MediaReady")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Logf("first frame %s after MediaReady", time.Since(released).Round(time.Millisecond))
+}

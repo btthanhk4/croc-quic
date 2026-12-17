@@ -28,7 +28,12 @@ type ViewerConfig struct {
 	PreferredLayer uint8
 	// NoDatagrams declines audio, for a viewer that cannot play it.
 	NoDatagrams bool
-	Events      ViewerEvents
+	// MediaReady, when set, holds ready_media back until it is closed. The
+	// viewer joins and receives its keys meanwhile, so a player that is still
+	// starting its decoder does not delay the join; the relay starts the
+	// media, from its GOP cache, when the player can show it.
+	MediaReady <-chan struct{}
+	Events     ViewerEvents
 }
 
 // Viewer is one viewer's session.
@@ -92,7 +97,7 @@ func Join(ctx context.Context, cfg ViewerConfig) (*Viewer, error) {
 		chats: rate.NewLimiter(ChatPerSecond, ChatPerSecond), done: make(chan struct{}),
 		jitter: newJitterBuffer(), seen: make(map[uint32]uint64),
 	}
-	if v.conn, err = dialRoom(ctx, cfg.Relay, RoomPrefixView+invite.RoomID); err != nil {
+	if v.conn, err = dialRoom(ctx, cfg.Relay, RoomPrefixView+invite.RoomID, JoinDialTimeout); err != nil {
 		return nil, err
 	}
 	if err := v.join(); err != nil {
@@ -147,6 +152,13 @@ func (v *Viewer) join() error {
 	}
 	v.ticket = secrets.ChatTicket
 	v.origin = time.UnixMilli(secrets.StreamOriginMs)
+	if v.cfg.MediaReady != nil {
+		select {
+		case <-v.cfg.MediaReady:
+		case <-v.conn.ctx.Done():
+			return context.Cause(v.conn.ctx)
+		}
+	}
 	v.mu.Lock()
 	v.sendLocked(OpReadyMedia, &ReadyMedia{ViewerID: v.id, SupportsDatagram: !v.cfg.NoDatagrams, PreferredLayer: v.cfg.PreferredLayer}, 0)
 	v.mu.Unlock()

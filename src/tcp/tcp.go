@@ -97,6 +97,7 @@ type handshakeResult struct {
 	room                   string
 	strongKeyForEncryption []byte
 	fast                   bool
+	plain                  bool // direct admission: answers go in clear text inside TLS
 }
 
 const pingRoom = "pinglkasjdlfjsaldjf"
@@ -527,6 +528,9 @@ func (s *server) clientHandshake(c *comm.Comm, deadline, firstMessageDeadline ti
 		}
 		return handshakeResult{room: request.Room, fast: true}, nil
 	}
+	if request, ok := decodeDirectAdmissionRequest(Abytes); ok {
+		return s.directHandshake(c, request, send)
+	}
 	// Initialize PAKE only after the peer has sent its first complete frame.
 	log.Debug("received relay PAKE initiator payload")
 	B, err := pake.InitCurve(weakKey, 1, "siec")
@@ -649,7 +653,7 @@ func (s *server) clientHandshake(c *comm.Comm, deadline, firstMessageDeadline ti
 
 // sendAdmission answers the client's room request.
 func (h handshakeResult) sendAdmission(c *comm.Comm, payload string) error {
-	if h.fast {
+	if h.fast || h.plain {
 		return c.Send([]byte(payload))
 	}
 	encrypted, err := crypt.Encrypt([]byte(payload), h.strongKeyForEncryption)
@@ -1097,6 +1101,9 @@ func HandshakeTCPServer(c *comm.Comm, password, room string) (banner string, ipa
 // data-port capability advertised by an upgraded relay.
 func HandshakeTCPServerCapability(c *comm.Comm, password, room string) (banner string, ipaddr string, capability string, err error) {
 	defer func() { err = redact.Error(err, password, room) }()
+	if useDirectAdmission(c) {
+		return handshakeDirect(c, password, room)
+	}
 
 	// get PAKE connection with server to establish strong key to transfer info
 	A, err := pake.InitCurve(weakKey, 0, "siec")

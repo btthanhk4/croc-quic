@@ -155,6 +155,9 @@ function scheduleSnapshots(canvasOf) {
 
 // ---------------------------------------------------------------- studio
 const H264 = 'avc1.42E01F';
+// Audio playout: margin after the slowest recent packet, and the excess
+// buffer that makes the Player drop a packet to catch up.
+const AUDIO_MARGIN = 0.02, AUDIO_SHRINK = 0.03;
 const LAYERS = {
   [TRACK_HIGH]: { width: 1280, height: 720, fps: 30, bitrate: 2_000_000 },
   [TRACK_LOW]: { width: 640, height: 360, fps: 24, bitrate: 300_000 },
@@ -866,14 +869,25 @@ const player = {
     const buffer = ctx.createBuffer(1, ad.numberOfFrames, ad.sampleRate);
     ad.copyTo(buffer.getChannelData(0), { planeIndex: 0, format: 'f32-planar' });
     ad.close();
-    // Play 60 ms after arrival. Move the anchor when that drifts by more
-    // than 80 ms, or when a packet would play late.
+    // Play AUDIO_MARGIN after the slowest packet of the last two seconds
+    // (100 packets of 20 ms), so the buffer follows the jitter of the path
+    // instead of a fixed 60 ms. A packet that would play late moves the
+    // anchor later at once; a buffer longer than needed shrinks by dropping
+    // one 20 ms packet at most every half second.
     const arrived = this.arrivedAt.get(Math.round(ts * 1000));
     this.arrivedAt.delete(Math.round(ts * 1000));
-    const want = (arrived ?? ctx.currentTime) + 0.06 - ts;
-    if (this.audioOffset === null || Math.abs(want - this.audioOffset) > 0.08 || ts + this.audioOffset < ctx.currentTime + 0.005) {
+    const transits = this.transits || (this.transits = []);
+    transits.push((arrived ?? ctx.currentTime) - ts);
+    if (transits.length > 100) transits.shift();
+    const want = Math.max(...transits) + AUDIO_MARGIN;
+    if (this.audioOffset === null || ts + this.audioOffset < ctx.currentTime + 0.005 || want - this.audioOffset > 0.08) {
       this.audioOffset = Math.max(want, ctx.currentTime + 0.01 - ts);
       this.reanchors = (this.reanchors || 0) + 1;
+    } else if (this.audioOffset - want > AUDIO_SHRINK && performance.now() - (this.lastShrink || 0) > 500) {
+      this.audioOffset -= buffer.duration;
+      this.lastShrink = performance.now();
+      this.shrinks = (this.shrinks || 0) + 1;
+      return; // this packet is dropped; the next one plays where it would have
     }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -919,6 +933,7 @@ const player = {
       video_arrival_lag_ms: this.arrival.video.length ? median(this.arrival.video) : null,
       audio_decoded_ts_minus_sent_ms: this.audioOut.length ? median(this.audioOut) : null,
       audio_reanchors: this.reanchors || 0,
+      audio_shrinks: this.shrinks || 0,
       audio_decoder_restarts: this.decoderRestarts || 0,
       ctx_minus_perf_ms: this.audioCtx ? Math.round(this.audioCtx.currentTime * 1000 - performance.now()) : null,
       ctx_state: this.audioCtx ? this.audioCtx.state : null,

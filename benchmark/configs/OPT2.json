@@ -1,0 +1,39 @@
+{
+ "id": "OPT2",
+ "title": "Speed changes of 17/12: session set-up by RTT",
+ "hypotheses": [
+  "H1"
+ ],
+ "seed": 20261219,
+ "warmups": 2,
+ "runs": 10,
+ "systems": [
+  "baseline",
+  "quic-reno",
+  "quic"
+ ],
+ "defaults": {
+  "workload": "10MiB",
+  "rtt_ms": 20,
+  "loss_pct": 0,
+  "rate_mbit": 100,
+  "parallel": 4,
+  "chunk_size": 32768,
+  "offload": false,
+  "gso": false
+ },
+ "points": [
+  {
+   "rtt_ms": 20
+  },
+  {
+   "rtt_ms": 100
+  },
+  {
+   "rtt_ms": 200
+  }
+ ],
+ "notes": [
+  "Session set-up T3-T0 as in E2, with a 10 MiB file so that the runs are short. quic-reno runs the PAKE handshake with the relay (croc v11's), quic the direct admission over TLS."
+ ]
+}

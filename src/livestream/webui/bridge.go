@@ -262,8 +262,9 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 		}
 		register()
 	}
-	// The Player warms its video decoder up first (player_ready), so that
-	// starting the decoder does not delay the first picture.
+	// The Player warms its video decoder up (player_ready) while croc joins
+	// the room: the join runs up to the keys, and the media starts once the
+	// decoder is warm, so that neither waits for the other.
 	ready := make(chan struct{})
 	var readyOnce sync.Once
 	s.OnJSON = func(p *Peer, kind string, raw []byte) {
@@ -278,16 +279,20 @@ func RunViewer(ctx context.Context, o ViewerOptions) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	select {
-	case <-ready:
-	case <-time.After(playerWarmUp):
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	mediaReady := make(chan struct{})
+	go func() {
+		select {
+		case <-ready:
+		case <-time.After(playerWarmUp):
+		case <-ctx.Done():
+			return
+		}
+		close(mediaReady)
+	}()
 	startMs := time.Now().UnixMilli()
 	s.Record(map[string]any{"type": "join_start", "wall_ms": startMs})
 	viewer, err := livestream.Join(ctx, livestream.ViewerConfig{
-		Relay: o.Relay, Code: o.Code, PreferredLayer: o.PreferredLayer,
+		Relay: o.Relay, Code: o.Code, PreferredLayer: o.PreferredLayer, MediaReady: mediaReady,
 		Events: livestream.ViewerEvents{
 			Video: func(v livestream.VideoFrame) {
 				f := Frame{Track: v.Track, Key: v.Key, TsMs: v.TsMs, Payload: v.Payload}

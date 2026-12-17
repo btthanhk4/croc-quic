@@ -32,13 +32,13 @@ type connection struct {
 
 // dialRoom connects to the relay, passes its handshake and enters a live
 // room with the given role prefix.
-func dialRoom(ctx context.Context, cfg RelayConfig, room string) (*connection, error) {
+func dialRoom(ctx context.Context, cfg RelayConfig, room string, timeout time.Duration) (*connection, error) {
 	dialer, err := quictransport.NewDialer(cfg.Trust, quictransport.DialerOptions{EnableLive: true, QlogDir: cfg.QlogDir})
 	if err != nil {
 		return nil, err
 	}
 	comm, _, _, _, err := tcp.ConnectToTCPServerControlContext(
-		quictransport.WithDialer(ctx, dialer), cfg.Address, cfg.Password, room, 15*time.Second)
+		quictransport.WithDialer(ctx, dialer), cfg.Address, cfg.Password, room, timeout)
 	if err != nil {
 		dialer.Close(quictransport.CodeUserCancel, "live dial failed")
 		var closed *quictransport.ClosedError
