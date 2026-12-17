@@ -2,9 +2,13 @@
 # Local end-to-end run of croc live with headless Edge: relay, streamer
 # (Studio, virtual camera, simulcast), viewer 1 from the start, viewer 2
 # joining 30 s later. Every process started here is killed at the end.
-# Runs on Windows in Git Bash with Microsoft Edge; everything is local.
+# Runs on Windows in Git Bash with Microsoft Edge; everything is local unless
+# REMOTE_RELAY is set.
 # usage: CROC_EXE=croc.exe run_ui.sh <outdir> [duration_s]
 #        STUDIO_PARAMS overrides the Studio test parameters (see live.js).
+#        REMOTE_RELAY=host:port REMOTE_FP=<cert SHA-256> REMOTE_PASS=<file>
+#        use a deployed relay instead of starting one; streamer and viewers
+#        stay on this machine, so all timestamps share one clock.
 set -u
 S=${LIVE_UI_WORK:-$(cd "$(dirname "$0")" && pwd)/work}   # browser profiles
 OUT=${1:?outdir}
@@ -53,11 +57,16 @@ wait_line() { # wait_line <file> <regex> <timeout_s>
 
 T0=$(date +%s)
 echo "start $(date -u +%FT%TZ)" >"$OUT/timeline.txt"
-"$EXE" --pass "$PASS" relay --host 127.0.0.1 --port $PORT >"$OUT/relay.log" 2>&1 &
-PIDS+=($!)
-FP=$(wait_line "$OUT/relay.log" 'certificate SHA-256' 20 | awk '{print $NF}')
-[ -n "$FP" ] || { echo "relay did not start"; exit 1; }
-COMMON=(--relay 127.0.0.1:$PORT --relay-cert-sha256 "$FP" --pass "$PASS")
+if [ -n "${REMOTE_RELAY:-}" ]; then
+  COMMON=(--relay "$REMOTE_RELAY" --relay-cert-sha256 "${REMOTE_FP:?}" --pass "${REMOTE_PASS:?}")
+  echo "remote relay" >>"$OUT/timeline.txt"
+else
+  "$EXE" --pass "$PASS" relay --host 127.0.0.1 --port $PORT >"$OUT/relay.log" 2>&1 &
+  PIDS+=($!)
+  FP=$(wait_line "$OUT/relay.log" 'certificate SHA-256' 20 | awk '{print $NF}')
+  [ -n "$FP" ] || { echo "relay did not start"; exit 1; }
+  COMMON=(--relay 127.0.0.1:$PORT --relay-cert-sha256 "$FP" --pass "$PASS")
+fi
 
 "$EXE" "${COMMON[@]}" live --no-browser --simulcast --metrics-file "$(cygpath -w "$OUT/host.jsonl")" >"$OUT/host.log" 2>&1 &
 PIDS+=($!)

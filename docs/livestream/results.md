@@ -15,11 +15,11 @@ Ngày đo: 16–17/12/2026 (giờ UTC trong các tệp). Đặc tả: `docs/live
 | Giai đoạn 1 | test vector, sửa 1 byte bị từ chối | vector HKDF và pin khớp cài đặt độc lập (Python); sửa từng byte của gói video, audio, chat đều bị từ chối | đạt |
 | Giai đoạn 2 | 10 viewer ổn định với `-race`; viewer chậm không làm rớt khung của viewer khác | 15 test tích hợp, 3 lượt `-race` liên tiếp đều xanh; 2 viewer khỏe nhận ≥ 95 % khung khi viewer thứ ba ngừng đọc | đạt |
 | LS-AC0 | CPU, RAM, gói/s ở 50/100/200 viewer, GSO bật/tắt | 200 viewer × 2 Mbit/s: relay dùng 65–71 % một luồng CPU, 432 Mbit/s, 60.000 gói/s; GSO giảm CPU 2–6 điểm (mục 1) | đo xong |
-| LS-AC1 | ≥ 95 % khung lệch ≤ 30 ms; RTT 120 ms không drop nhầm | trình duyệt: 98,6–100 % ở cả AudioClock và LocalSteadyClock (mục 5); qua Internet RTT 141 ms: 0 khung bị bỏ (mục 6) | đạt |
+| LS-AC1 | ≥ 95 % khung lệch ≤ 30 ms; RTT 120 ms không drop nhầm | trình duyệt trên một máy: 98,6–100 % ở cả AudioClock và LocalSteadyClock (mục 5); Player qua relay ở Sydney (RTT 144 ms): 98,9–99,5 % (96,8–99,5 % tính cả khung bỏ); tầng Go qua Internet RTT 141 ms: 0 khung bị bỏ (mục 6) | đạt |
 | LS-AC2a | viewer yếu (600 kbit/s, 2 %) hạ xuống 360p24 mượt | hạ sau 5 s; 96 % thời gian ở 360p; trung vị 24 fps; viewer khỏe 30 fps ở 100 % số giây | đạt |
 | LS-AC2b | 200 kbit/s, 5 %: xem được theo nhịp keyframe, viewer khỏe ≥ 95 % FPS | viewer yếu trung vị 4 fps (1–11), không vỡ hình; viewer khỏe 30 fps ở 100 % số giây | đạt |
 | LS-AC3 | relay đọc trộm, dò RoomID, S_Pub giả, chèn hoặc sửa gói, trùng nonce | mọi ca bị chặn (mục 3) | đạt |
-| LS-AC4 | vào muộn thấy hình < 500 ms; đổi nguồn không ngắt viewer | Go: 94 ms; EC2: khung đầu p95 24–188 ms ở 50–200 viewer (mục 1); trình duyệt: vẽ sau 79–83 ms (bộ giải mã đã làm nóng); đổi canvas ↔ webcam không ngắt viewer (mục 5) | đạt |
+| LS-AC4 | vào muộn thấy hình < 500 ms; đổi nguồn không ngắt viewer | Go: 94 ms; EC2: khung đầu p95 24–188 ms ở 50–200 viewer (mục 1); trình duyệt: vẽ sau 79–83 ms (bộ giải mã đã làm nóng); đổi canvas ↔ webcam không ngắt viewer (mục 5). Qua Sydney: vẽ khung đầu 186–187 ms sau khi vào phòng xong, nhưng riêng bước vào phòng mất khoảng 810 ms (mục 6) | đạt (trên một máy) |
 | LS-AC5 | đứt mạng 5 s xem tiếp; kick + rekey + đổi mã; END_LIVE < 2 s | mục 4 | đạt |
 | LS-AC6 | toàn bộ test cũ PASS | `go test -count=1 ./...`: 26 gói `ok` trên laptop (WSL2), kể cả webui; truyền tệp 20 MiB qua relay đã triển khai khớp hash (mục 6) | đạt |
 
@@ -170,7 +170,7 @@ Hướng cải thiện (chưa làm): streamer coi hàng đợi upload đứng y�
 
 ## 6. Đo qua Internet với relay đã triển khai
 
-`benchmark/results/livestream/inet-20261216T192312Z/` và `deploy-20261216T192219Z/`.
+`benchmark/results/livestream/inet-20261216T192312Z/`, `ui-inet-20261217T011542Z/` và `deploy-20261216T192219Z/`.
 
 **Triển khai:** relay trên EC2 ap-southeast-2 chạy bản build từ commit `ec773ab0`, cùng tệp unit `croc-quic.service`, cùng cổng UDP 9009, cùng chứng chỉ. Bản cũ được giữ ở `/usr/bin/croc.pre-live`, SHA-256 `53e5fc6e…`, chính là binary đã đo trong chiến dịch E1–E8.
 
@@ -184,9 +184,18 @@ Hướng cải thiện (chưa làm): streamer coi hàng đợi upload đứng y�
 - trễ từ lúc niêm phong khung tới lúc ra khỏi jitter buffer: p50 148–150 ms, p95 157–161 ms. Con số này xấp xỉ một RTT (nửa RTT lên Sydney, nửa RTT về), nghĩa là relay và hai đầu cộng thêm dưới 10 ms;
 - đây là điều kiện "RTT 120 ms vẫn không drop nhầm" của LS-AC1, đo ở tầng Go.
 
-**Ước lượng glass-to-glass:** trên một máy, phần trình duyệt (chụp, mã hóa, giải mã, vẽ) đo được trung vị 19 ms với LocalSteadyClock và 95,5 ms với AudioClock, vì khi đó hình chờ tiếng (`summary.json` của lượt A, mục 5). Cộng với 148 ms qua Sydney được khoảng 170 ms và 245 ms, đều dưới 350 ms của đặc tả.
+**Trình duyệt qua relay ở Sydney** (`ui-inet-20261217T011542Z/`, 17/12 01:15Z):
 
-Đây là phép cộng, chưa phải phép đo trình duyệt qua Internet: Player chưa được chạy qua relay ở Sydney.
+- kịch bản như mục 5 (Studio, viewer 1 bật tiếng từ đầu, viewer 2 vào sau 30 s), nhưng dùng relay đã triển khai thay cho relay trên laptop (`REMOTE_RELAY` trong `run_ui.sh`); RTT mỗi chặng khoảng 144 ms;
+- streamer và viewer cùng ở laptop nên dùng chung đồng hồ, vì vậy **độ trễ từ lúc Studio đọc khung tới lúc Player vẽ** là phép đo trực tiếp:
+  - LocalSteadyClock: trung vị 171 ms ở cả hai viewer, P95 190 ms (viewer 2, 41 giây);
+  - AudioClock (hình chờ tiếng): trung vị 251,5 ms, P95 287 ms (viewer 1, 58 giây);
+  - giá trị lớn nhất là 341 và 376 ms, đều ở giây đầu tiên sau khi vào phòng.
+- Đây cũng là kiểm chứng cho phép cộng trước đây: 19 ms và 95,5 ms phần trình duyệt (mục 5) cộng 148 ms qua Sydney, ước lượng khoảng 170 ms và 245 ms. Đo thật được 171 ms và 251,5 ms. Cả hai đều dưới 350 ms của đặc tả;
+- LS-AC1 qua Internet: 98,9–99,5 % khung vẽ có |delta| ≤ 30 ms;
+- vào phòng qua Sydney mất khoảng 810 ms, tức gần 5,6 RTT, gồm bắt tay QUIC, bắt tay với relay và PAKE với streamer qua relay. Sau đó khung đầu tiên từ GOP cache được vẽ sau 186–187 ms;
+- 0 khung bị bỏ ở phía Go, 0 gói bị từ chối, 0 lỗi giải mã;
+- Studio đổi sang webcam giả ở giây 55 không có hình trong 14 s, vì Edge headless không mở được thiết bị giả, giống lượt B ở mục 5. Viewer vẫn giữ kết nối và hình chạy lại ngay khi về canvas.
 
 ## 7. LS-AC6: tương thích truyền tệp
 
