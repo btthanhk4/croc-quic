@@ -263,7 +263,14 @@ const studio = {
       case 'file': {
         const video = document.createElement('video');
         video.src = URL.createObjectURL(file); video.loop = true; video.muted = true; video.playsInline = true;
-        await video.play();
+        // Chromium stops a silent video while it takes the page for hidden, as
+        // it may for a moment after the file dialog.
+        for (let attempt = 0; ; attempt++) {
+          try { await video.play(); break; } catch (e) {
+            if (e.name !== 'AbortError' || attempt === 15) throw e;
+            await new Promise((r) => setTimeout(r, 200));
+          }
+        }
         const stream = video.captureStream ? video.captureStream() : video.mozCaptureStream();
         return { stream, stop: () => { video.pause(); URL.revokeObjectURL(video.src); } };
       }
@@ -274,10 +281,10 @@ const studio = {
 
   // switchSource replaces the source while the broadcast goes on: same
   // stream clock, same encoders, a keyframe on every layer right away.
-  async switchSource(kind, file, reopen = false) {
+  async switchSource(kind, file, reopen = false, back = false) {
     if (!reopen) this.reopens = 0;
     const first = this.kind === null;
-    const previous = this.kind;
+    const previous = this.kind, previousFile = this.file;
     // Release the old source first: a camera may refuse to start while
     // another capture of the page still runs.
     this.stopCurrent();
@@ -285,11 +292,13 @@ const studio = {
     try {
       next = await this.openSource(kind, file);
     } catch (e) {
-      if (previous) this.switchSource(previous).catch(() => {});
+      // Go back first, so that the caller's message is the last one shown.
+      // Only once: a source that is gone would fail again without end.
+      if (previous && !back) await this.switchSource(previous, previousFile, false, true).catch(() => {});
       throw e;
     }
     this.ensureClock();
-    this.kind = kind; this.stream = next.stream; this.stopSource = next.stop || null;
+    this.kind = kind; this.file = file; this.stream = next.stream; this.stopSource = next.stop || null;
     for (const b of document.querySelectorAll('[data-source]')) b.classList.toggle('active', b.dataset.source === kind);
     $('preview').srcObject = this.stream;
     await this.ensureEncoders();
