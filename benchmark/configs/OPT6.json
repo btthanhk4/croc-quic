@@ -5,8 +5,8 @@
     "H1"
   ],
   "seed": 20261222,
-  "warmups": 2,
-  "runs": 10,
+  "warmups": 1,
+  "runs": 6,
   "systems": [
     "baseline",
     "quic-first",
@@ -32,23 +32,11 @@
       "workload": "100x100KiB",
       "rtt_ms": 100,
       "label": "100x100KiB-rtt100"
-    },
-    {
-      "workload": "50x4MiB",
-      "rtt_ms": 100,
-      "label": "50x4MiB-rtt100"
-    },
-    {
-      "workload": "mixed:200:1KiB:50MiB",
-      "rtt_ms": 20,
-      "runs": 6,
-      "warmups": 1,
-      "label": "mixed200-rtt20"
     }
   ],
   "notes": [
     "quic-first is croc-quic as in E1 to E8, before any speed change; quic is the build under test.",
-    "The 200-file mixed set (827.6 MiB, the same files as in E8) runs 1 warm-up + 6 runs.",
-    "Each file costs the two step-by-step systems a fixed number of round trips, so their time grows with the number of files: 1000 files at 100 ms would take about 7 minutes a run. 100 and 200 files show the same cost per file."
+    "Each file costs the two step-by-step systems a fixed number of round trips, so their time grows with the number of files: 1000 files at 100 ms would take about 7 minutes a run. 100 and 200 files show the same cost per file.",
+    "6 measured runs per cell after 1 warm-up, as in the mixed set of E8."
   ]
 }

@@ -25,18 +25,13 @@
       "label": "64KiB-rtt100"
     },
     {
-      "workload": "50MiB",
-      "rtt_ms": 20,
-      "label": "50MiB-rtt20"
-    },
-    {
-      "workload": "10MiB",
+      "workload": "20MiB",
       "loss_pct": 1,
-      "label": "10MiB-rtt100-loss1"
+      "label": "20MiB-rtt100-loss1"
     }
   ],
   "notes": [
-    "OPT3 to OPT9 ran on the build of commit d759773e (quic-prev here). The delivered build (quic here) adds the two-round-trip join of the livestream, which touches the relay client in src/tcp but not the file transfer. This experiment checks that file transfers are the same.",
+    "OPT3 to OPT8 ran on the build of commit d759773e (quic-prev here). The delivered build (quic here) adds the two-round-trip join of the livestream, which touches the relay client in src/tcp but not the file transfer. This experiment checks that file transfers are the same.",
     "Expected: no difference in any cell."
   ]
 }

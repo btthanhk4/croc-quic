@@ -1,0 +1,39 @@
+// Compressed size of 32 KiB chunks, Huffman coding alone (croc v11.7.2)
+// against DEFLATE level 1 (croc-quic). Copy this file to src/compress and run
+//
+//	RATIO_DIRS="name=dir:suffix ..." go test ./src/compress -run TestRatio -v
+package compress
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRatio(t *testing.T) {
+	for _, set := range strings.Fields(os.Getenv("RATIO_DIRS")) {
+		name, rest, _ := strings.Cut(set, "=")
+		dir, suffix, _ := strings.Cut(rest, ":")
+		var raw, huff, deflate int
+		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, suffix) {
+				return nil
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return nil
+			}
+			for len(b) > 0 {
+				n := min(len(b), 32<<10)
+				raw += n
+				huff += len(CompressWithOption(b[:n], -2))
+				deflate += len(CompressWithOption(b[:n], 1))
+				b = b[n:]
+			}
+			return nil
+		})
+		t.Logf("%s: %d bytes, Huffman %.1f %%, DEFLATE 1 %.1f %%", name, raw, 100*float64(huff)/float64(raw), 100*float64(deflate)/float64(raw))
+	}
+}

@@ -40,7 +40,7 @@ SYSTEMS = {
     "quic-conns": {"name": "QUIC N kết nối × 1 stream", "color": "#00b894", "marker": "^"},
     # OPT2, OPT3: croc-quic before the speed changes of 17/12.
     "quic-reno": {"name": "croc-quic trước tối ưu", "color": "#00b894", "marker": "^"},
-    # OPT4 to OPT9: croc-quic of E1 to E8, and after the second round.
+    # OPT4 to OPT8: croc-quic of E1 to E8, and after the second round.
     "quic-first": {"name": "croc-quic bản đầu", "color": "#00b894", "marker": "^"},
     "quic-prev": {"name": "croc-quic sau đợt hai", "color": "#8e6bd8", "marker": "D"},
 }

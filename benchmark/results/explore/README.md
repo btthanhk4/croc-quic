@@ -22,3 +22,7 @@ BBR không nhanh hơn Reno có cổng ở điểm nào, nên croc-quic giữ Ren
 ## `windows-1000files-20261217/`: nhiều tệp nhỏ trên Windows
 
 1.000 tệp 100 KB qua loopback của laptop, 5 lượt, bản nộp trước (`croc-handed.exe`, commit `2a783737`) so với bản cuối. `times.txt` là số đo, `win_files.py` là kịch bản, `binaries.txt` là SHA-256. Trung vị: 5,49 s [5,39–5,59] còn 2,43 s [2,27–2,65].
+
+## `compress-20261217/`: dung lượng sau nén
+
+Chunk 32 KiB nén bằng Huffman (croc) so với DEFLATE mức 1 (croc-quic): mã nguồn Go còn 28,1 % thay vì 62,6 %, nhật ký JSON 20,7 % thay vì 64,4 %, tệp chạy 59,9 % thay vì 74,9 %.
